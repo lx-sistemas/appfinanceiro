@@ -1,8 +1,12 @@
 {
+  "id": "./",
   "name": "Controle Financeiro",
   "short_name": "Finanças",
+  "description": "Sistema de Controle Financeiro pessoal para acompanhamento de gastos, teto de metas, faturas de cartões e poupança.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#1e293b",
   "theme_color": "#2563eb",
   "icons": [
