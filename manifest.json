@@ -1,23 +1,23 @@
 {
-  "id": "./",
-  "name": "Controle Financeiro",
-  "short_name": "Finanças",
-  "description": "Sistema de Controle Financeiro pessoal para acompanhamento de gastos, teto de metas, faturas de cartões e poupança.",
+  "name": "Manutenção Predial - CILEX",
+  "short_name": "Manutenção CILEX",
+  "description": "Sistema de Solicitações e Acompanhamento de Ordens de Serviço da Manutenção Predial CILEX",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#1e293b",
-  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "background_color": "#f1f4f8",
+  "theme_color": "#1f477a",
+  "lang": "pt-BR",
   "icons": [
     {
-      "src": "./icone.png",
+      "src": "icone.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "./icone.png",
+      "src": "icone.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
