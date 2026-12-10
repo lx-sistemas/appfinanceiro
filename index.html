@@ -1,873 +1,327 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" class="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Manutenção Predial - Solicitações e Acompanhamento</title>
-
-  <!-- Configuração PWA (Instalação Nativa Android e iPhone) -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Controle Financeiro</title>
+  <meta name="description" content="Sistema de Controle Financeiro pessoal para acompanhamento de gastos, teto de metas, faturas de cartões e poupança." />
+  
+  <!-- Configurações para Android/PWA -->
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#1f477a" />
+  <meta name="theme-color" content="#2563eb" />
   <link rel="icon" type="image/png" sizes="512x512" href="icone.png" />
+  
+  <!-- Configurações exclusivas para Apple / iOS (iPhone) -->
   <link rel="apple-touch-icon" href="icone.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Manutenção CILEX" />
+  <meta name="apple-mobile-web-app-title" content="Finanças" />
 
-  <link rel="stylesheet" href="style.css?v=12" />
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: {} }
+    }
+  </script>
+  <link rel="stylesheet" href="style.css" />
 </head>
-<body>
-  <!-- SHELL SUPERIOR FIXO (GPU transform: zero reflow, zero tremor, 1ª O.S. 100% inteira) -->
-  <div id="sticky-shell" class="sticky-shell">
-    <!-- CAMADA 1: CABEÇALHO -->
-    <header id="shell-header" class="top-header shell-layer">
-      <!-- Aviso compacto visível APENAS para o Super Admin enquanto o Modo Manutenção estiver ativo -->
-      <div id="admin-maintenance-banner" class="admin-maintenance-banner" style="display: none;">
-        <span>
-          <strong>Modo Manutenção ATIVO</strong> — Bloqueado para outros usuários (previsão: <span id="banner-manutencao-min">30</span> min)
-        </span>
-        <button type="button" class="btn-liberar-banner" onclick="abrirModalManutencaoConfig()">
-          Liberar agora
-        </button>
-      </div>
-      <div class="header-top-row">
-        <div class="header-left">
-          <img
-            src="LOGO.png"
-            alt="CILEX"
-            class="header-logo"
-            onload="recalcularDimensoesShell()"
-            onerror="if(!this.dataset.triedLower){this.dataset.triedLower='1';this.src='logo.png';}else{this.style.display='none';document.getElementById('logo-fallback').style.display='inline-flex';recalcularDimensoesShell();}"
-          />
-          <span id="logo-fallback" class="logo-badge-fallback" style="display: none;">CILEX</span>
-          <h1 class="header-title header-title-desktop">Manutenção Predial</h1>
-        </div>
+<body class="bg-gray-200 dark:bg-black flex justify-center h-[100dvh] w-full overflow-hidden transition-colors duration-300 antialiased">
 
-        <div class="header-right">
-          <!-- Botão Instalar App (Android / iPhone / PC — oculta automaticamente quando já instalado) -->
-          <button
-            type="button"
-            id="btn-instalar-app"
-            class="btn-install-header"
-            style="display: none;"
-            onclick="instalarAplicativoPWA()"
-            title="Instalar aplicativo na tela inicial"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            <span id="btn-instalar-texto">Instalar App</span>
-          </button>
-
-          <!-- Botão exclusivo do Super Admin (leonardoxavier77736@gmail.com) -->
-          <button
-            type="button"
-            id="btn-periodo-manutencao"
-            class="btn-maintenance-header"
-            style="display: none;"
-            onclick="abrirModalManutencaoConfig()"
-            title="Ativar ou encerrar período de manutenção do aplicativo"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
-            </svg>
-            <span id="btn-manutencao-texto">Período de Manutenção</span>
-          </button>
-
-          <!-- Estado Deslogado -->
-          <button type="button" id="btn-abrir-login" class="btn-login-header" onclick="abrirModalLogin()">
-            Fazer Login
-          </button>
-
-          <!-- Estado Logado -->
-          <div id="user-logged-box" class="user-logged-box" style="display: none;">
-            <span id="user-display-name" class="user-name-label">Usuário</span>
-            <button type="button" class="btn-logout-icon" onclick="realizarLogout()" title="Sair da conta" aria-label="Sair da conta">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                <polyline points="16 17 21 12 16 7"/>
-                <line x1="21" y1="12" x2="9" y2="12"/>
-              </svg>
+  <div class="w-full max-w-md bg-slate-50 dark:bg-black h-full flex flex-col relative shadow-2xl overflow-hidden">
+    
+    <!-- CABEÇALHO E MÊS FIXOS -->
+    <div class="flex-shrink-0 z-20 bg-slate-50 dark:bg-black shadow-sm overflow-hidden">
+      <div id="topBar" class="bg-gradient-to-r from-blue-600 to-indigo-700 px-4 py-4 rounded-b-3xl shadow-lg relative z-10 transition-all duration-300 ease-in-out">
+        <div class="flex justify-between items-center gap-2">
+          <h1 class="text-white text-lg sm:text-xl font-extrabold tracking-wide drop-shadow-md truncate">Controle Financeiro</h1>
+          <div class="flex items-center gap-2 flex-shrink-0">
+            <button id="btnInstalarApp" onclick="instalarApp()" class="btn-instalar-app bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-white font-extrabold text-[11px] px-3 py-2 rounded-xl shadow-md transition-all flex items-center gap-1.5 tracking-wide uppercase">
+              <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+              <span>INSTALAR APP</span>
+            </button>
+            <button onclick="toggleDarkMode()" class="p-2.5 bg-white/20 text-white rounded-full hover:bg-white/30 transition-all shadow-sm backdrop-blur-sm flex items-center justify-center">
+              <span id="iconeTema">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>
+              </span>
             </button>
           </div>
         </div>
       </div>
-
-      <!-- Título centralizado em segunda linha apenas no celular -->
-      <div class="header-mobile-title-row">
-        <h1 class="header-title header-title-mobile">Manutenção Predial</h1>
-      </div>
-    </header>
-
-    <!-- CAMADA 2: 4 CARDS DE INDICADORES (Faixa Cinza CILEX) -->
-    <div id="shell-cards" class="top-panel-band shell-layer home-only-layer">
-      <div class="band-inner">
-        <section class="stats-grid" aria-label="Indicadores de status">
-          <div id="stat-card-aberto" class="stat-card" onclick="filtrarPorCardStatus('Em Aberto')">
-            <div class="stat-icon icon-aberto">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Em Aberto</span>
-              <strong id="count-aberto" class="stat-value">0</strong>
-            </div>
-          </div>
-
-          <div id="stat-card-material" class="stat-card" onclick="filtrarPorCardStatus('Aguard. Material')">
-            <div class="stat-icon icon-material">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><polyline points="3.3 7 12 12 20.7 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Aguard. Material</span>
-              <strong id="count-material" class="stat-value">0</strong>
-            </div>
-          </div>
-
-          <div id="stat-card-andamento" class="stat-card" onclick="filtrarPorCardStatus('Em Andamento')">
-            <div class="stat-icon icon-andamento">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><polyline points="9 14 11 16 15 12"/></svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Em Andamento</span>
-              <strong id="count-andamento" class="stat-value">0</strong>
-            </div>
-          </div>
-
-          <div id="stat-card-concluida" class="stat-card" onclick="filtrarPorCardStatus('Concluída')">
-            <div class="stat-icon icon-concluida">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="9 12 11 14 15 10"/></svg>
-            </div>
-            <div class="stat-info">
-              <span class="stat-label">Concluídas</span>
-              <strong id="count-concluida" class="stat-value">0</strong>
-            </div>
-          </div>
-        </section>
+      <div class="flex justify-between items-center p-4 bg-slate-50 dark:bg-black relative z-20">
+        <button onclick="mudarMes(-1)" class="text-4xl text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors px-4 pb-1">&lt;</button>
+        <div class="text-center">
+          <h2 id="mesAtual" class="text-2xl font-black text-gray-800 dark:text-white uppercase">MÊS</h2>
+          <p id="anoAtual" class="text-gray-500 dark:text-gray-400 font-medium -mt-1">ANO</p>
+        </div>
+        <button onclick="mudarMes(1)" class="text-4xl text-gray-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors px-4 pb-1">&gt;</button>
       </div>
     </div>
 
-    <!-- CAMADA 3: BARRA DE PESQUISA (Permanece fixa no topo no celular e no PC) -->
-    <div id="shell-search" class="search-band shell-layer home-only-layer">
-      <div class="band-inner">
-        <div class="search-input-wrapper">
-          <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input
-            type="text"
-            id="input-busca"
-            placeholder="Pesquisa global (matrícula, nome, setor, responsável, ID, descrição)..."
-            oninput="aoDigitarBuscaPrincipal()"
-          />
-          <button
-            type="button"
-            id="btn-limpar-busca"
-            class="btn-clear-search"
-            style="display: none;"
-            onclick="limparBuscaPrincipal()"
-            title="Limpar pesquisa"
-            aria-label="Limpar pesquisa"
-          >
-            &times;
-          </button>
+    <!-- INDICADOR PULL-TO-REFRESH (DESLIZAR PARA BAIXO) -->
+    <div id="pullToRefreshIndicator" class="flex-shrink-0 flex items-center justify-center gap-2 overflow-hidden transition-all duration-200 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-slate-50 dark:bg-black" style="height: 0px; opacity: 0;">
+      <svg id="ptrIcon" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+      <span id="ptrText">Puxe para atualizar...</span>
+    </div>
+
+    <!-- ÁREA CENTRAL (ROLÁVEL COM SWIPE) -->
+    <div id="swipe-area" class="flex-1 overflow-y-auto px-5 pb-28 pt-2 space-y-5 custom-scrollbar relative z-10 transition-all duration-300">
+      
+      <!-- ================= ABA 0: HOME ================= -->
+      <div id="tab-home" class="space-y-5">
+        
+        <div class="bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-md border-l-4 border-indigo-500">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 text-center border-b border-gray-100 dark:border-gray-800 pb-2">📊 Balanço do Mês</h3>
+          
+          <div class="flex flex-col gap-6">
+            <div class="flex items-center justify-between">
+              <div class="w-[45%] flex flex-col items-center justify-center">
+                <div class="relative w-24 h-24">
+                  <canvas id="chartAline"></canvas>
+                </div>
+                <span class="text-red-500 font-black mt-2 tracking-wider text-sm">🔴 ALINE</span>
+              </div>
+              <div class="w-[55%] pl-2 space-y-1.5">
+                <div class="flex justify-between items-center gap-1"><span class="text-[10px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-xs whitespace-nowrap">R$ <span id="homeEntradasAline">0,00</span></span></div>
+                <div class="flex justify-between items-center gap-1"><span class="text-[10px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-xs whitespace-nowrap">R$ <span id="homeGastosAline">0,00</span></span></div>
+                <hr class="border-gray-100 dark:border-gray-800 my-1">
+                <div class="flex justify-between items-center gap-1"><span id="homeLabelSaldoAline" class="text-[10px] text-emerald-500 font-bold uppercase">Livre</span> <span id="homeSaldoAlineContainer" class="text-emerald-500 font-black text-xs whitespace-nowrap">R$ <span id="homeSaldoAline">0,00</span></span></div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between border-t border-gray-100 dark:border-gray-800 pt-4">
+              <div class="w-[45%] flex flex-col items-center justify-center">
+                <div class="relative w-24 h-24">
+                  <canvas id="chartLeo"></canvas>
+                </div>
+                <span class="text-blue-500 font-black mt-2 tracking-wider text-sm">🔵 LÉO</span>
+              </div>
+              <div class="w-[55%] pl-2 space-y-1.5">
+                <div class="flex justify-between items-center gap-1"><span class="text-[10px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-xs whitespace-nowrap">R$ <span id="homeEntradasLeo">0,00</span></span></div>
+                <div class="flex justify-between items-center gap-1"><span class="text-[10px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-xs whitespace-nowrap">R$ <span id="homeGastosLeo">0,00</span></span></div>
+                <hr class="border-gray-100 dark:border-gray-800 my-1">
+                <div class="flex justify-between items-center gap-1"><span id="homeLabelSaldoLeo" class="text-[10px] text-emerald-500 font-bold uppercase">Livre</span> <span id="homeSaldoLeoContainer" class="text-emerald-500 font-black text-xs whitespace-nowrap">R$ <span id="homeSaldoLeo">0,00</span></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border-l-4 border-purple-500 p-5 rounded-2xl shadow-md">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">💰 SALDO ATUAL</h3>
+          <div class="space-y-3 mb-5">
+            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">🥖 Pão:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoPao">0,00</span></span></div>
+            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">🐕 Ração:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoRacao">0,00</span></span></div>
+            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">⛽ Gasolina:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoGasolina">0,00</span></span></div>
+          </div>
+          <button onclick="abrirModalSaldo()" class="w-full bg-purple-50 hover:bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 font-bold py-3 rounded-xl shadow-sm border border-purple-200 dark:border-purple-800">✏️ Atualizar Saldo</button>
+          <p class="text-center text-xs text-gray-400 mt-4 italic" id="dataUltimoSaldo">Atualizado em --/--/---- - --:--</p>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border-l-4 border-yellow-500 p-5 rounded-2xl shadow-md">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">🏦 NOSSA POUPANÇA</h3>
+          <div class="flex justify-between mb-5">
+             <div><p class="text-red-500 font-bold text-sm tracking-wider mb-1">🔴 ALINE</p><p class="font-black text-gray-800 dark:text-white text-lg">R$ <span id="poupAline">0,00</span></p></div>
+             <div class="text-right"><p class="text-blue-500 font-bold text-sm tracking-wider mb-1">🔵 LÉO</p><p class="font-black text-gray-800 dark:text-white text-lg">R$ <span id="poupLeo">0,00</span></p></div>
+          </div>
+          <div class="mb-5 bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700">
+             <div class="flex justify-between text-xs font-black text-gray-600 dark:text-gray-300 mb-2 uppercase">
+               <span id="poupTextoMeta">1ª META: R$ 5.000</span><span id="poupTotal">R$ 0,00</span>
+             </div>
+             <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3">
+                <div id="poupBarra" class="bg-gradient-to-r from-yellow-400 to-yellow-500 h-3 rounded-full transition-all duration-1000" style="width: 0%"></div>
+             </div>
+          </div>
+          <div class="flex gap-3">
+            <button onclick="abrirModalPoupanca()" class="flex-1 bg-green-50 hover:bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 font-bold py-2.5 rounded-xl border border-green-200 dark:border-green-800 shadow-sm text-sm">+ Add Depósito</button>
+            <button onclick="verDetalhes('poupanca')" class="flex-1 bg-yellow-50 hover:bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 font-bold py-2.5 rounded-xl border border-yellow-200 dark:border-yellow-800 shadow-sm text-sm">+ Detalhes</button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ================= ABA 1: MESES ================= -->
+      <div id="tab-meses" class="space-y-5 escondido">
+        <div class="bg-white dark:bg-gray-900 border-l-4 border-blue-500 p-5 rounded-2xl shadow-md">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">📅 VALE ➔ Dia 15</h3>
+          <div class="space-y-4">
+            <div><p class="text-red-500 font-bold text-sm tracking-wider mb-1">🔴 ALINE</p><ul id="listaValeAline" class="text-sm text-gray-600 dark:text-gray-400 ml-5 list-disc"></ul><p class="text-red-500 font-bold text-sm mt-2 ml-5 bg-red-50 dark:bg-red-900/20 inline-block px-2.5 py-1 rounded-md">TOTAL = R$ <span id="valeAline">0,00</span></p></div>
+            <div><p class="text-blue-500 font-bold text-sm tracking-wider mb-1">🔵 LÉO</p><ul id="listaValeLeo" class="text-sm text-gray-600 dark:text-gray-400 ml-5 list-disc"></ul><p class="text-blue-500 font-bold text-sm mt-2 ml-5 bg-blue-50 dark:bg-blue-900/20 inline-block px-2.5 py-1 rounded-md">TOTAL = R$ <span id="valeLeo">0,00</span></p></div>
+          </div>
+          <hr class="my-4 border-gray-100 dark:border-gray-800" />
+          <p class="font-black text-gray-800 dark:text-white text-lg text-center bg-gray-50 dark:bg-gray-800 py-2 rounded-lg">TOTAL GERAL: R$ <span id="valeTotal">0,00</span></p>
+          <button onclick="verDetalhes('vale')" class="mt-4 w-full bg-blue-50 hover:bg-blue-100 dark:bg-gray-800 text-blue-700 dark:text-blue-400 font-bold py-2 rounded-xl transition-colors">+ Mostrar detalhes</button>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border-l-4 border-red-500 p-5 rounded-2xl shadow-md">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">📅 PAGAMENTO ➔ Dia 30</h3>
+          <div class="space-y-4">
+            <div><p class="text-red-500 font-bold text-sm tracking-wider mb-1">🔴 ALINE</p><ul id="listaPagAline" class="text-sm text-gray-600 dark:text-gray-400 ml-5 list-disc"></ul><p class="text-red-500 font-bold text-sm mt-2 ml-5 bg-red-50 dark:bg-red-900/20 inline-block px-2.5 py-1 rounded-md">TOTAL = R$ <span id="pagAline">0,00</span></p></div>
+            <div><p class="text-blue-500 font-bold text-sm tracking-wider mb-1">🔵 LÉO</p><ul id="listaPagLeo" class="text-sm text-gray-600 dark:text-gray-400 ml-5 list-disc"></ul><p class="text-blue-500 font-bold text-sm mt-2 ml-5 bg-blue-50 dark:bg-blue-900/20 inline-block px-2.5 py-1 rounded-md">TOTAL = R$ <span id="pagLeo">0,00</span></p></div>
+          </div>
+          <hr class="my-4 border-gray-100 dark:border-gray-800" />
+          <p class="font-black text-gray-800 dark:text-white text-lg text-center bg-gray-50 dark:bg-gray-800 py-2 rounded-lg">TOTAL GERAL: R$ <span id="pagTotal">0,00</span></p>
+          <button onclick="verDetalhes('pagamento')" class="mt-4 w-full bg-red-50 hover:bg-red-100 dark:bg-gray-800 text-red-700 dark:text-red-400 font-bold py-2 rounded-xl transition-colors">+ Mostrar detalhes</button>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 border-l-4 border-emerald-500 p-5 rounded-2xl shadow-md">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-3">💳 RESUMO CARTÕES</h3>
+          <div class="space-y-1 text-sm md:text-base">
+            <p class="text-purple-600 font-semibold">🟣 Nubank: R$ <span id="cartaoNubank">0,00</span></p>
+            <p class="text-orange-500 font-semibold">🟠 Itaú: R$ <span id="cartaoItau">0,00</span></p>
+            <p class="text-blue-500 font-semibold">🔵 Mercado Livre: R$ <span id="cartaoMercado">0,00</span></p>
+            <hr class="my-3 border-gray-100 dark:border-gray-800" />
+            <p class="font-black text-gray-800 dark:text-white text-lg">Total Faturas: R$ <span id="cartaoTotal">0,00</span></p>
+          </div>
+          <button onclick="verDetalhes('cartoes')" class="mt-4 w-full bg-emerald-50 hover:bg-emerald-100 dark:bg-gray-800 text-emerald-700 dark:text-emerald-400 font-bold py-2 rounded-xl transition-colors">+ Mostrar detalhes</button>
         </div>
       </div>
-    </div>
 
-    <!-- CAMADA 4: 4 BOTÕES DE FILTRO (No PC permanece visível; no celular recolhe atrás da busca) -->
-    <div id="shell-pills" class="pills-band shell-layer home-only-layer">
-      <div class="band-inner">
-        <div class="filter-pills">
-          <button type="button" id="btn-filtro-todas" class="pill-btn active" onclick="selecionarFiltroStatus('Todas')">
-            Todas
-          </button>
+      <!-- ================= ABA 2: EXTRATO ================= -->
+      <div id="tab-transacoes" class="space-y-3 escondido">
+        <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 text-center">Extrato Cronológico</h3>
+        <div id="listaTransacoes" class="space-y-3"></div>
+      </div>
 
-          <button type="button" id="btn-ordem-data" class="pill-btn active" onclick="alternarOrdemData()">
-            Data <span id="seta-ordem-data">↓</span>
-          </button>
+      <!-- ================= ABA 3: DADOS E RESUMOS ================= -->
+      <div id="tab-resumos" class="space-y-5 escondido">
+        
+        <div class="bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-md border-l-4 border-emerald-500">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">💵 Dinheiro que Entra</h3>
+          <div class="space-y-4">
+            <div><p class="text-xs text-gray-500 font-bold uppercase mb-1">Vale Aline (Dia 15)</p><input type="number" step="0.01" id="rendaValeAline" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-emerald-600 font-bold"></div>
+            <div><p class="text-xs text-gray-500 font-bold uppercase mb-1">Vale Léo (Dia 15)</p><input type="number" step="0.01" id="rendaValeLeo" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-emerald-600 font-bold"></div>
+            <div><p class="text-xs text-gray-500 font-bold uppercase mb-1">Pagamento Aline (Dia 30)</p><input type="number" step="0.01" id="rendaPagAline" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-emerald-600 font-bold"></div>
+            <div><p class="text-xs text-gray-500 font-bold uppercase mb-1">Pagamento Léo (Dia 30)</p><input type="number" step="0.01" id="rendaPagLeo" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-emerald-600 font-bold"></div>
+            <div><p class="text-xs text-gray-500 font-bold uppercase mb-1">Pensão Allice (Atribuído p/ Aline)</p><input type="number" step="0.01" id="rendaPensao" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-emerald-600 font-bold"></div>
+            <button onclick="salvarRendasFixas()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3 rounded-xl shadow-md" id="btnSalvarRendas">Salvar Entradas Fixas</button>
+            
+            <hr class="border-gray-100 dark:border-gray-800 my-4">
+            
+            <div class="flex justify-between items-center mb-2">
+               <h4 class="font-bold text-gray-700 dark:text-gray-300 text-sm uppercase">Extras deste mês</h4>
+               <button onclick="abrirModalRendaExtra()" class="bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 font-bold py-1.5 px-3 rounded-lg text-xs transition-colors shadow-sm">+ Adicionar</button>
+            </div>
+            <div id="listaRendasExtras" class="space-y-2"></div>
+          </div>
+        </div>
 
-          <div class="pill-select-wrap" id="wrap-select-prioridade">
-            <span class="pill-select-label" id="label-select-prioridade">Prioridade</span>
-            <svg class="pill-select-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            <select id="select-prioridade" class="pill-select-native" onchange="aplicarFiltros()" aria-label="Filtrar por prioridade">
-              <option value="">Todas</option>
-              <option value="Baixa">Baixa</option>
-              <option value="Média">Média</option>
-              <option value="Alta">Alta</option>
-              <option value="Urgente">Urgente</option>
+        <div class="bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-md border-l-4 border-yellow-500">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">🎯 Teto de Gastos (Meta)</h3>
+          <div class="space-y-4">
+            <div>
+               <p class="text-xs text-gray-500 font-bold uppercase mb-1">Teto Máximo Aline</p>
+               <input type="number" step="0.01" id="tetoAline" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-yellow-600 font-bold" placeholder="Ex: 1500.00">
+            </div>
+            <div>
+               <p class="text-xs text-gray-500 font-bold uppercase mb-1">Teto Máximo Léo</p>
+               <input type="number" step="0.01" id="tetoLeo" class="w-full p-2.5 border rounded-lg bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-yellow-600 font-bold" placeholder="Ex: 1800.00">
+            </div>
+            <button onclick="salvarTetoFixas()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold p-3 rounded-xl shadow-md" id="btnSalvarTeto">Salvar Teto de Gastos</button>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-gray-900 p-5 rounded-2xl shadow-md border-l-4 border-red-500">
+          <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">🔍 Previsão de Contas</h3>
+          <div class="space-y-3">
+            <select id="resumoTipoSel" onchange="preencherSubItensResumo()" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
+              <option value="todos">Todas as Categorias</option>
+              <option value="cartao">💳 Cartões</option>
+              <option value="moradia">🏠 Moradia</option>
+              <option value="outros">📝 Outras Contas</option>
             </select>
-          </div>
-
-          <div class="pill-select-wrap" id="wrap-select-responsavel">
-            <span class="pill-select-label" id="label-select-responsavel">Responsável</span>
-            <svg class="pill-select-chevron" id="chevron-select-responsavel" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            <select id="select-responsavel" class="pill-select-native" onchange="aplicarFiltros()" aria-label="Filtrar por setor responsável">
-              <option value="">Todas</option>
-              <option value="Serralheria">Serralheria</option>
-              <option value="Pintura">Pintura</option>
-              <option value="Ar condicionado">Ar condicionado</option>
-              <option value="Elétrica predial">Elétrica predial</option>
-              <option value="Civil">Civil</option>
-              <option value="ETE">ETE</option>
-              <option value="Predial Geral">Predial Geral</option>
+            
+            <select id="resumoSubItemSel" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
+              <option value="todos">Qualquer item (Todos)</option>
             </select>
+
+            <select id="resumoPessoaSel" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
+              <option value="todos">Todas as Pessoas</option>
+              <option value="aline">Só Aline</option>
+              <option value="leo">Só Léo</option>
+              <option value="ambos">Ambos (Meio a meio)</option>
+            </select>
+            <button onclick="gerarResumoDividas()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold p-3 rounded-xl shadow-md">Gerar Resumo</button>
           </div>
+          <div id="resultadoResumo" class="mt-4 space-y-2"></div>
         </div>
+
       </div>
+
     </div>
-  </div>
 
-  <!-- ESPAÇADOR DE ALTURA CONSTANTE (Impede tremor e garante a 1ª O.S. 100% inteira) -->
-  <div id="top-shell-spacer" aria-hidden="true"></div>
-
-  <!-- TELA PRINCIPAL (INÍCIO / LISTAGEM DE O.S.) -->
-  <main id="app-screen" class="screen screen-home active">
-    <div class="os-list-band">
-      <div class="band-inner">
-        <section id="lista-os-container" class="os-list-container">
-          <p class="loading-text">Carregando ordens de serviço...</p>
-        </section>
-      </div>
+    <!-- MENU INFERIOR (BOTTOM NAV BAR) -->
+    <div class="absolute bottom-0 w-full max-w-md bg-white dark:bg-gray-900 shadow-[0_-5px_20px_rgba(0,0,0,0.15)] rounded-t-3xl z-40 px-6 py-3 flex justify-between items-end pb-6">
+      <button id="nav-btn-0" onclick="mudarAba(0)" class="flex flex-col items-center p-2 text-blue-600 dark:text-blue-400 transition-colors"><svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg><span class="text-[10px] font-bold">Home</span></button>
+      <button id="nav-btn-1" onclick="mudarAba(1)" class="flex flex-col items-center p-2 text-gray-400 hover:text-blue-500 transition-colors"><svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg><span class="text-[10px] font-bold">Meses</span></button>
+      <div class="relative w-16 flex justify-center"><button onclick="abrirModal()" class="absolute bottom-2 w-16 h-16 bg-gradient-to-r from-emerald-500 to-green-600 rounded-full shadow-[0_5px_15px_rgba(16,185,129,0.5)] text-white flex items-center justify-center transform transition-transform hover:scale-110 active:scale-95 border-4 border-white dark:border-gray-900 z-50"><svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg></button></div>
+      <button id="nav-btn-2" onclick="mudarAba(2)" class="flex flex-col items-center p-2 text-gray-400 hover:text-blue-500 transition-colors"><svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg><span class="text-[10px] font-bold">Extrato</span></button>
+      <button id="nav-btn-3" onclick="mudarAba(3)" class="flex flex-col items-center p-2 text-gray-400 hover:text-blue-500 transition-colors"><svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055zM20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"></path></svg><span class="text-[10px] font-bold">Dados</span></button>
     </div>
-  </main>
 
-  <!-- TELA DA LIXEIRA (EXCLUSIVA PARA USUÁRIO MESTRE / LÍDER DO PREDIAL) -->
-  <section id="lixeira-screen" class="screen" style="display: none;">
-    <div class="config-container">
-      <h2 class="config-title">Lixeira — O.S. Excluídas</h2>
-
-      <div id="card-config-excluidas" class="config-card card-aberto" onclick="alternarListaExcluidas()">
-        <div class="config-card-icon">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#dc2626" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="3 6 5 6 21 6"/>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-            <path d="M10 11v6"/>
-            <path d="M14 11v6"/>
-            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-          </svg>
-        </div>
-        <div class="config-card-info">
-          <h3>O.S. Excluídas</h3>
-          <p>Consulte as solicitações excluídas, motivos registrados e restaure quando necessário</p>
-        </div>
-        <span id="badge-qtd-excluidas" class="badge-excluidas-count">0</span>
-      </div>
-
-      <div id="container-os-excluidas" style="display: block; margin-top: 18px;">
-        <div class="excluidas-header">
-          <h3>Solicitações na Lixeira</h3>
-          <button type="button" class="btn-outline btn-sm" onclick="navegarTela('home')">Voltar ao Início</button>
-        </div>
-
-        <div class="search-input-wrapper" style="margin-bottom: 14px;">
-          <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input
-            type="text"
-            id="input-busca-excluidas"
-            placeholder="Buscar O.S. excluída (matrícula, nome, ID, setor, responsável, motivo)..."
-            oninput="aoDigitarBuscaExcluidas()"
-          />
-          <button
-            type="button"
-            id="btn-limpar-busca-excluidas"
-            class="btn-clear-search"
-            style="display: none;"
-            onclick="limparBuscaExcluidas()"
-            title="Limpar pesquisa"
-          >
-            &times;
-          </button>
-        </div>
-
-        <div id="lista-os-excluidas" class="os-list-container"></div>
-      </div>
+    <!-- MODAIS DO SISTEMA -->
+    <div id="modalAdd" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end pb-0 z-50">
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-gray-800 dark:text-white">Nova Conta</h3><button onclick="fecharModal()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div id="modalConteudo" class="space-y-4"></div></div>
     </div>
-  </section>
-
-  <!-- BARRA FLUTUANTE INFERIOR (Público: NOVA OS | Setor: Início + Nova OS | Mestre: Início + Nova OS + Lixeira) -->
-  <nav id="floating-dock" class="floating-dock dock-public" aria-label="Navegação principal">
-    <span id="dock-indicator" class="dock-indicator" aria-hidden="true" style="display: none;"></span>
-
-    <button
-      type="button"
-      id="dock-btn-home"
-      class="dock-btn active logged-only-dock"
-      style="display: none;"
-      onclick="navegarTela('home')"
-      title="Início"
-    >
-      <svg class="dock-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-        <path d="M12 3L4 9v12h5v-7h6v7h5V9l-8-6z"/>
-      </svg>
-      <span class="dock-label">Início</span>
-    </button>
-
-    <button
-      type="button"
-      id="dock-btn-nova-os"
-      class="dock-btn dock-btn-center"
-      onclick="abrirModalNovaOS()"
-      title="Nova OS"
-    >
-      <svg class="dock-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
-        <line x1="12" y1="5" x2="12" y2="19"/>
-        <line x1="5" y1="12" x2="19" y2="12"/>
-      </svg>
-      <span id="dock-label-nova-os-admin" class="dock-label" style="display: none;">Nova OS</span>
-      <span id="dock-label-nova-os" class="dock-label-public">NOVA OS</span>
-    </button>
-
-    <button
-      type="button"
-      id="dock-btn-lixeira"
-      class="dock-btn master-only-dock"
-      style="display: none;"
-      onclick="navegarTela('lixeira')"
-      title="Lixeira"
-    >
-      <svg class="dock-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-        <polyline points="3 6 5 6 21 6"/>
-        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
-        <path d="M10 11v6"/>
-        <path d="M14 11v6"/>
-        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-      </svg>
-      <span class="dock-label">Lixeira</span>
-    </button>
-  </nav>
-
-  <!-- MODAL 1: CRIAR NOVA SOLICITAÇÃO -->
-  <div id="modal-nova-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-nova-os')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>Criar Nova Solicitação</h2>
-        <div class="modal-header-actions">
-          <button
-            type="button"
-            id="btn-toggle-os-teste"
-            class="btn-os-teste-toggle"
-            style="display: none;"
-            onclick="alternarModoOSTeste()"
-            title="Criar O.S. de teste sem alterar o sequencial real (ex: 999.99)"
-          >
-            OS Teste
-          </button>
-          <button type="button" class="close-btn" onclick="fecharModalNovaOS()">&times;</button>
-        </div>
-      </div>
-      <div id="aviso-os-teste" class="aviso-os-teste" style="display: none;">
-        <strong>Modo O.S. de Teste ativado:</strong> esta solicitação receberá o código <strong>999.99</strong> (sem alterar a numeração real) e poderá ser excluída definitivamente na Lixeira.
-      </div>
-      <form id="form-nova-os" onsubmit="salvarNovaOS(event)">
-        <div class="form-group">
-          <label for="nova-matricula">Matrícula *</label>
-          <input type="text" id="nova-matricula" placeholder="Digite sua matrícula" required />
-        </div>
-
-        <div class="form-group">
-          <label for="nova-solicitante">Solicitante *</label>
-          <input type="text" id="nova-solicitante" placeholder="Seu nome completo" required />
-        </div>
-
-        <div class="form-group">
-          <label for="nova-setor">Setor / Local *</label>
-          <input type="text" id="nova-setor" placeholder="Ex: Refeitório, Bloco B - Sala 302" required />
-        </div>
-
-        <div id="grupo-nova-prioridade" class="form-group" style="display: none;">
-          <label for="nova-prioridade">Urgência / Prioridade</label>
-          <select id="nova-prioridade">
-            <option value="Baixa">Baixa</option>
-            <option value="Média" selected>Média</option>
-            <option value="Alta">Alta</option>
-            <option value="Urgente">Urgente</option>
-          </select>
-        </div>
-
-        <div class="form-group">
-          <label for="nova-descricao">Descrição do Serviço *</label>
-          <textarea id="nova-descricao" rows="4" placeholder="Descreva detalhadamente o problema..." required></textarea>
-        </div>
-
-        <div class="upload-actions">
-          <button type="button" id="btn-nova-anexar-foto" class="btn-upload-outline" onclick="iniciarAnexoFoto('nova-os')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            <span id="label-nova-foto-btn">Anexar Foto (0/3)</span>
-          </button>
-          <button type="button" id="btn-nova-anexar-arquivo" class="btn-upload-outline" onclick="iniciarAnexoArquivo('nova-os')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            <span id="label-nova-arquivo-btn">Adicionar Arquivo (0/1)</span>
-          </button>
-        </div>
-        <p class="upload-limit-hint">Limite por O.S.: até 3 fotos e 1 arquivo (máx. 5 MB cada).</p>
-        <div id="preview-arquivos-selecionados" class="preview-files-list"></div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn-outline" onclick="fecharModalNovaOS()">Cancelar</button>
-          <button type="submit" id="btn-submit-nova-os" class="btn-primary">Salvar O.S.</button>
-        </div>
-      </form>
+    
+    <div id="modalRendaExtra" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end pb-0 z-50">
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-emerald-600 dark:text-emerald-400">💵 Nova Entrada</h3><button onclick="fecharModalRendaExtra()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div class="space-y-4"><p class="font-bold text-gray-700 dark:text-gray-300">De quem é a entrada?</p><select id="rendaExtraPessoa" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white outline-none"><option value="aline">Só Aline</option><option value="leo">Só Léo</option><option value="ambos">Ambos (Meio a meio)</option></select><p class="font-bold text-gray-700 dark:text-gray-300">Descrição (Ex: 13º, Férias):</p><input type="text" id="rendaExtraDesc" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white outline-none"><p class="font-bold text-gray-700 dark:text-gray-300">Valor (R$):</p><input type="number" step="0.01" id="rendaExtraValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white text-xl font-bold outline-none"><p class="font-bold text-gray-700 dark:text-gray-300">Gerar por quantos meses?</p><input type="number" id="rendaExtraParcelas" value="1" min="1" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white outline-none"><button onclick="salvarRendaExtra()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white p-4 rounded-xl font-extrabold text-lg shadow-md transition-all" id="btnSalvarRendaExtra">Salvar Entrada ☁️</button></div></div>
     </div>
-  </div>
 
-  <!-- MODAL 2: EXCLUIR O.S. COM MOTIVO OBRIGATÓRIO (MESTRE) -->
-  <div id="modal-excluir-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-excluir-os')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2 style="color: #dc2626;">Excluir O.S. <span id="excluir-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalExcluir()">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="modal-helper-text">
-          A O.S. será removida da listagem geral, mas ficará registrada na Lixeira e aparecerá com borda vermelha caso alguém pesquise pelo nome ou matrícula.
-        </p>
-        <div class="form-group">
-          <label for="input-motivo-exclusao">Motivo da exclusão *</label>
-          <textarea
-            id="input-motivo-exclusao"
-            rows="4"
-            placeholder="Descreva o motivo (ex: O.S. duplicada, serviço já executado, fora do escopo predial)..."
-            required
-          ></textarea>
-        </div>
-        <input type="hidden" id="hidden-excluir-os-id" />
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalExcluir()">Cancelar</button>
-        <button type="button" id="btn-confirmar-exclusao" class="btn-danger" onclick="confirmarExclusaoOS()">Confirmar Exclusão</button>
-      </div>
+    <div id="modalPoupanca" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end pb-0 z-50">
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-gray-800 dark:text-white">🏦 Depósito</h3><button onclick="fecharModalPoupanca()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div class="space-y-4"><p class="font-bold text-gray-700 dark:text-gray-300">Quem está guardando?</p><select id="poupDivisao" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white"><option value="ambos">Os Dois</option><option value="aline">Só Aline</option><option value="leo">Só Léo</option></select><p class="font-bold text-gray-700 dark:text-gray-300">Qual o Valor (R$)?</p><input type="number" step="0.01" id="poupValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white text-xl font-bold"><p class="font-bold text-gray-700 dark:text-gray-300">Origem (Opcional):</p><input type="text" id="poupDesc" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white"><button onclick="salvarPoupanca()" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white p-4 rounded-xl font-extrabold text-lg" id="btnSalvarPoupanca">CONFIRMAR</button></div></div>
     </div>
-  </div>
-
-  <!-- MODAL 3: EDITAR PREVISÃO DE CONCLUSÃO (MESTRE — DATA >= DATA DE ABERTURA) -->
-  <div id="modal-editar-previsao" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-editar-previsao')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Previsão de Conclusão — O.S. <span id="previsao-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalPrevisao()">&times;</button>
-      </div>
-      <form id="form-editar-previsao" onsubmit="salvarPrevisaoOS(event)">
-        <input type="hidden" id="previsao-os-id" />
-        <p id="previsao-abertura-info" class="modal-helper-text"></p>
-        <div class="form-group">
-          <label for="input-data-previsao">Previsão de Conclusão</label>
-          <input type="date" id="input-data-previsao" />
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn-outline" onclick="fecharModalPrevisao()">Cancelar</button>
-          <button type="submit" id="btn-salvar-previsao" class="btn-primary">Salvar</button>
-        </div>
-      </form>
+    
+    <div id="modalSaldo" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end pb-0 z-50">
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-gray-800 dark:text-white">💰 Atualizar Saldo</h3><button onclick="fecharModalSaldo()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div class="space-y-4"><p class="font-bold text-gray-700 dark:text-gray-300">Qual item?</p><select id="saldoItem" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white"><option value="Pão">🥖 Pão</option><option value="Ração">🐕 Ração</option><option value="Gasolina">⛽ Gasolina</option></select><p class="font-bold text-gray-700 dark:text-gray-300">Novo Saldo (R$):</p><input type="number" step="0.01" id="saldoValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white text-xl font-bold"><button onclick="salvarNovoSaldo()" class="w-full bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-xl font-extrabold text-lg" id="btnSalvarSaldo">Salvar Saldo</button></div></div>
     </div>
-  </div>
-
-  <!-- MODAL 4: EDITAR PRIORIDADE RÁPIDA (MESTRE) -->
-  <div id="modal-editar-prioridade" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-editar-prioridade')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Alterar Prioridade — O.S. <span id="prioridade-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalPrioridade()">&times;</button>
-      </div>
-      <div id="lista-opcoes-prioridade" class="prioridade-options-grid"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalPrioridade()">Cancelar</button>
-        <button type="button" id="btn-salvar-prioridade" class="btn-primary" onclick="salvarPrioridadeOS()">Salvar</button>
-      </div>
+    
+    <div id="modalDetalhes" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end z-50">
+      <div class="bg-white dark:bg-gray-900 w-full h-[85%] rounded-t-3xl p-6 shadow-2xl flex flex-col"><div class="flex justify-between items-center mb-4 border-b border-gray-100 dark:border-gray-800 pb-3"><h3 id="detalhesTitulo" class="font-black text-xl text-gray-800 dark:text-white">Detalhes</h3><button onclick="fecharDetalhes()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div id="detalhesConteudo" class="flex-1 overflow-y-auto space-y-1 pr-2 custom-scrollbar"></div></div>
     </div>
-  </div>
-
-  <!-- MODAL 5: ATUALIZAR PROGRESSO DA O.S. (MESTRE E SETOR) -->
-  <div id="modal-editar-progresso" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-editar-progresso')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Atualizar Progresso — O.S. <span id="progresso-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalProgresso()">&times;</button>
-      </div>
-      <div class="progresso-modal-destaque">
-        <div id="progresso-modal-numero" class="progresso-modal-numero">0%</div>
-        <div id="progresso-modal-status-preview" class="progresso-modal-status">Etapa resultante: Em Aberto</div>
-      </div>
-
-      <div class="form-group" style="margin-bottom: 14px;">
-        <input
-          type="range"
-          id="input-slider-progresso"
-          min="0"
-          max="100"
-          step="5"
-          value="0"
-          oninput="atualizarPreviewModalProgresso(this.value)"
-        />
-      </div>
-
-      <div class="progresso-atalhos-4">
-        <button type="button" class="btn-atalho-prog" data-prog="25" onclick="selecionarAtalhoProgresso(25)">25%</button>
-        <button type="button" class="btn-atalho-prog" data-prog="50" onclick="selecionarAtalhoProgresso(50)">50%</button>
-        <button type="button" class="btn-atalho-prog" data-prog="75" onclick="selecionarAtalhoProgresso(75)">75%</button>
-        <button type="button" class="btn-atalho-prog btn-atalho-100" data-prog="100" onclick="selecionarAtalhoProgresso(100)">100%</button>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalProgresso()">Cancelar</button>
-        <button type="button" id="btn-salvar-progresso" class="btn-primary" onclick="salvarProgressoModal()">Salvar</button>
-      </div>
+    
+    <div id="modalAcaoItem" class="escondido absolute inset-0 bg-gray-900/80 backdrop-blur-sm flex justify-center items-center z-50 p-5">
+      <div class="bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center"><h3 id="acaoItemTitulo" class="font-black text-lg text-gray-800 dark:text-white mb-2">Gerenciar</h3><p class="text-sm text-gray-500 mb-6">O que deseja fazer?</p><div class="space-y-3"><button onclick="abrirAlterarItem()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3.5 rounded-xl shadow-md">✏️ ALTERAR</button><button id="btnExcluirItemUI" onclick="perguntarExcluirItem()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold p-3.5 rounded-xl shadow-md transition-all">🗑️ EXCLUIR</button><button onclick="fecharAcaoItem()" class="w-full bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold p-3 rounded-xl">Cancelar</button></div></div>
     </div>
-  </div>
-
-  <!-- MODAL 6: VISUALIZAR SOLICITAÇÃO COMPLETA (COM OBSERVAÇÕES, ANEXOS E SUBTAREFAS) -->
-  <div id="modal-detalhes-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-detalhes-os')">
-    <div class="modal-content modal-lg">
-      <div class="modal-header">
-        <h2 id="detalhes-titulo">Detalhes da O.S.</h2>
-        <button type="button" class="close-btn" onclick="fecharModalDetalhes()">&times;</button>
-      </div>
-      <div id="detalhes-conteudo" class="detalhes-body"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn-primary" onclick="fecharModalDetalhes()">Fechar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 7: VISUALIZAR ARQUIVOS -->
-  <div id="modal-arquivos-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-arquivos-os')">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2 id="arquivos-titulo">Arquivos Anexados</h2>
-        <button type="button" class="close-btn" onclick="fecharModalArquivos()">&times;</button>
-      </div>
-      <div id="arquivos-conteudo" class="arquivos-body"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn-primary" onclick="fecharModalArquivos()">Fechar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 8: LOGIN -->
-  <div id="modal-login" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-login')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Acesso ao Sistema</h2>
-        <button type="button" class="close-btn" onclick="fecharModalLogin()">&times;</button>
-      </div>
-      <form id="form-login" onsubmit="realizarLogin(event)">
-        <div class="form-group">
-          <label for="login-email">Usuário ou E-mail</label>
-          <input type="text" id="login-email" placeholder="ex: ete, pintura, felipe.xavier..." required />
+    
+    <div id="modalAlterar" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end z-50">
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl">
+        <div class="flex justify-between items-center mb-4">
+          <h3 class="font-black text-xl text-gray-800 dark:text-white">Alterar</h3>
+          <button onclick="fecharAlterar()" class="text-gray-400 text-2xl font-bold">&times;</button>
         </div>
-        <div class="form-group">
-          <label for="login-senha">Senha</label>
-          <input type="password" id="login-senha" placeholder="Digite sua senha" required />
-        </div>
-        <p id="login-erro" class="error-msg" style="display: none;"></p>
-        <div class="modal-footer">
-          <button type="button" class="btn-outline" onclick="fecharModalLogin()">Cancelar</button>
-          <button type="submit" id="btn-submit-login" class="btn-primary">Entrar</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL 9: DIRECIONAR SETOR RESPONSÁVEL (MESTRE) -->
-  <div id="modal-direcionar-setor" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-direcionar-setor')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Direcionar Setor — O.S. <span id="direcionar-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalDirecionarSetor()">&times;</button>
-      </div>
-
-      <div id="etapa-selecao-setor">
-        <p id="direcionar-setor-atual-info" class="modal-helper-text"></p>
-        <div id="lista-opcoes-setores" class="setores-options-grid"></div>
-
-        <div class="modal-footer">
-          <button type="button" class="btn-outline" onclick="fecharModalDirecionarSetor()">Cancelar</button>
-          <button type="button" id="btn-confirmar-setor" class="btn-primary" onclick="confirmarDirecionamentoSetor()">Confirmar</button>
-        </div>
-      </div>
-
-      <div id="etapa-confirmacao-setor" style="display: none;">
-        <div class="confirm-change-box">
-          <p class="confirm-change-title">Você tem certeza que deseja alterar o setor responsável?</p>
-          <p id="confirm-change-detail" class="confirm-change-detail"></p>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn-outline" onclick="cancelarConfirmacaoSetor()">Cancelar</button>
-          <button type="button" id="btn-confirmar-alteracao-setor" class="btn-primary" onclick="executarAlteracaoSetorConfirmada()">Confirmar alteração</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 10: RESTAURAR O.S. EXCLUÍDA (MESTRE) -->
-  <div id="modal-restaurar-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-restaurar-os')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2 style="color: #16a34a;">Restaurar O.S. <span id="restaurar-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalRestaurar()">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="modal-helper-text">
-          Deseja restaurar esta Ordem de Serviço para a listagem ativa? Todos os dados, histórico, anexos e o setor responsável serão preservados.
-        </p>
-        <input type="hidden" id="hidden-restaurar-os-id" />
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalRestaurar()">Cancelar</button>
-        <button type="button" id="btn-confirmar-restauracao" class="btn-success" onclick="confirmarRestauracaoOS()">Confirmar Restauração</button>
-      </div>
-    </div>
-  </div>
-
-  
-  <!-- TELA CHEIA: APLICATIVO EM MANUTENÇÃO (BLOQUEIA TODOS EXCETO SUPER ADMIN) -->
-  <div id="maintenance-overlay" class="maintenance-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="maint-title">
-    <div class="maintenance-card">
-      <div class="maintenance-logo-wrap">
-        <img
-          src="LOGO.png"
-          alt="CILEX"
-          class="maintenance-logo"
-          onerror="if(!this.dataset.triedLower){this.dataset.triedLower='1';this.src='logo.png';}else{this.style.display='none';document.getElementById('maint-logo-fallback').style.display='inline-flex';}"
-        />
-        <span id="maint-logo-fallback" class="logo-badge-fallback" style="display: none;">CILEX</span>
-      </div>
-
-      <div class="maintenance-badge">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
-        </svg>
-        <span>Manutenção Programada</span>
-      </div>
-
-      <h2 id="maint-title" class="maintenance-title">Aplicativo em Manutenção</h2>
-      <p class="maintenance-previsao">
-        Previsão de término em <strong id="maint-previsao-minutos">30 minutos</strong>
-      </p>
-      <p class="maintenance-desc">
-        Estamos realizando atualizações no sistema de Manutenção Predial. A abertura e o acompanhamento de Ordens de Serviço voltarão ao normal assim que o período for encerrado.
-      </p>
-
-      <div class="maintenance-contact-box">
-        <div class="maintenance-contact-label">EM CASO DE URGÊNCIA ENTRE EM CONTATO COM:</div>
-        <div class="maintenance-contact-row">
-          <div class="maintenance-contact-info">
-            <strong class="maintenance-contact-name">Felipe Xavier</strong>
-            <span class="maintenance-contact-phone">(15) 99606-5193</span>
+        <div class="space-y-4">
+          <div>
+            <p class="font-bold text-gray-700 dark:text-gray-300 mb-1">Descrição:</p>
+            <input type="text" id="altDesc" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
           </div>
-          <a
-            href="https://wa.me/5515996065193?text=Ol%C3%A1%20Felipe%2C%20estou%20entrando%20em%20contato%20por%20uma%20urg%C3%AAncia%20na%20Manuten%C3%A7%C3%A3o%20Predial%20durante%20o%20per%C3%ADodo%20de%20manuten%C3%A7%C3%A3o%20do%20aplicativo."
-            target="_blank"
-            rel="noopener noreferrer"
-            class="btn-whatsapp-maint"
-          >
-            <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.5 0 .16 5.34.16 11.9c0 2.1.55 4.14 1.6 5.95L0 24l6.33-1.66a11.86 11.86 0 0 0 5.73 1.46h.01c6.56 0 11.9-5.34 11.9-11.9 0-3.18-1.24-6.17-3.45-8.42zM12.07 21.8h-.01a9.86 9.86 0 0 1-5.03-1.38l-.36-.21-3.76.99 1-3.66-.24-.38a9.85 9.85 0 0 1-1.51-5.26c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 7c0 5.45-4.44 9.89-9.89 9.89zm5.42-7.4c-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.65.07-.3-.15-1.26-.46-2.4-1.48-.89-.79-1.49-1.77-1.66-2.07-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.02-.52-.08-.15-.67-1.62-.92-2.22-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.8.37-.27.3-1.04 1.02-1.04 2.48 0 1.46 1.07 2.88 1.22 3.08.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.2 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41-.07-.12-.27-.2-.57-.35z"/>
-            </svg>
-            <span>WhatsApp</span>
-          </a>
+          <div>
+            <p class="font-bold text-gray-700 dark:text-gray-300 mb-1">Novo Valor (R$):</p>
+            <input type="number" step="0.01" id="altValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
+          </div>
+          <div id="altParcelasContainer">
+            <p class="font-bold text-gray-700 dark:text-gray-300 mb-1">Gerar quantas parcelas pra frente?</p>
+            <input type="number" id="altParcelas" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none">
+          </div>
+          <button onclick="salvarAlteracao()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white p-4 rounded-xl font-bold transition-all" id="btnSalvarAlt">Salvar Alteração</button>
         </div>
       </div>
-
-      <div class="maintenance-footer-actions">
-        <button type="button" class="btn-outline btn-sm" onclick="verificarStatusManutencao(true)">
-          Verificar se já voltou
-        </button>
-        <button type="button" class="btn-admin-discreto" onclick="abrirModalLogin()">
-          Acesso do Administrador
-        </button>
-      </div>
     </div>
-  </div>
 
-  <!-- MODAL 11: ATIVAR / ENCERRAR PERÍODO DE MANUTENÇÃO (EXCLUSIVO SUPER ADMIN) -->
-  <div id="modal-manutencao-config" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-manutencao-config')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2 id="modal-manutencao-titulo">Período de Manutenção</h2>
-        <button type="button" class="close-btn" onclick="fecharModalManutencaoConfig()">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p id="modal-manutencao-desc" class="modal-helper-text"></p>
-        <div id="grupo-previsao-manutencao" class="form-group">
-          <label for="input-minutos-manutencao">Previsão de término (em minutos)</label>
-          <input type="number" id="input-minutos-manutencao" min="5" max="240" step="5" value="30" />
+    <!-- MODAL DE INSTRUÇÕES DE INSTALAÇÃO (FALLBACK PARA iOS / OUTROS NAVEGADORES) -->
+    <div id="modalInstalarInfo" class="escondido absolute inset-0 bg-gray-900/80 backdrop-blur-sm flex justify-center items-center z-50 p-5">
+      <div class="bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center">
+        <div class="w-12 h-12 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalManutencaoConfig()">Cancelar</button>
-        <button type="button" id="btn-confirmar-manutencao" class="btn-danger" onclick="confirmarAlternarModoManutencao()">
-          Confirmar
-        </button>
+        <h3 class="font-black text-lg text-gray-800 dark:text-white mb-2">Instalar Controle Financeiro</h3>
+        <p id="textoInstalarInfo" class="text-sm text-gray-600 dark:text-gray-300 mb-5 leading-relaxed"></p>
+        <button onclick="fecharModalInstalarInfo()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3.5 rounded-xl shadow-md">Entendi</button>
       </div>
     </div>
+
   </div>
 
-  
-  <!-- MODAL 12: CONCLUIR O.S. COM OPÇÃO DE ANEXAR FOTOS/ARQUIVO DO RESULTADO -->
-  <div id="modal-concluir-os" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-concluir-os')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2 style="color: #15803d;">Concluir O.S. <span id="concluir-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalConcluirOS()">&times;</button>
-      </div>
-      <div class="modal-body">
-        <p class="modal-helper-text">
-          Se quiser, anexe fotos ou um arquivo mostrando o resultado do serviço concluído (opcional).
-        </p>
-
-        <div class="upload-actions">
-          <button type="button" id="btn-conclusao-anexar-foto" class="btn-upload-outline" onclick="iniciarAnexoFoto('conclusao')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-            <span id="label-conclusao-foto-btn">Anexar Foto (0/2)</span>
-          </button>
-          <button type="button" id="btn-conclusao-anexar-arquivo" class="btn-upload-outline" onclick="iniciarAnexoArquivo('conclusao')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            <span id="label-conclusao-arquivo-btn">Adicionar Arquivo (0/1)</span>
-          </button>
-        </div>
-        <p class="upload-limit-hint">Limite na conclusão: até 2 fotos e 1 arquivo (máx. 5 MB cada).</p>
-        <div id="preview-arquivos-conclusao" class="preview-files-list"></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalConcluirOS()">Cancelar</button>
-        <button type="button" id="btn-confirmar-conclusao" class="btn-success" onclick="confirmarConclusaoOS()">
-          Confirmar Conclusão
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 13: ESCOLHER ORIGEM DA FOTO (CÂMERA OU GALERIA) -->
-  <div id="modal-origem-foto" class="modal modal-top-layer" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-origem-foto')">
-    <div class="modal-content modal-xs">
-      <div class="modal-header">
-        <h2>Anexar Foto</h2>
-        <button type="button" class="close-btn" onclick="fecharModalOrigemFoto()">&times;</button>
-      </div>
-      <p id="origem-foto-info" class="modal-helper-text" style="text-align: center;">
-        Escolha como deseja adicionar a foto:
-      </p>
-      <div class="origem-foto-grid">
-        <button type="button" class="btn-origem-foto" onclick="acionarInputCamera()">
-          <span class="origem-foto-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-          </span>
-          <strong>Abrir Câmera</strong>
-          <span>Tirar foto agora</span>
-        </button>
-
-        <button type="button" class="btn-origem-foto" onclick="acionarInputGaleria()">
-          <span class="origem-foto-icon">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-          </span>
-          <strong>Abrir Galeria</strong>
-          <span>Escolher foto salva</span>
-        </button>
-      </div>
-      <div class="modal-footer" style="justify-content: center;">
-        <button type="button" class="btn-outline" onclick="fecharModalOrigemFoto()">Cancelar</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- INPUTS GLOBAIS OCULTOS (CÂMERA, GALERIA E SOMENTE ARQUIVOS SEM CÂMERA) -->
-  <input
-    type="file"
-    id="input-global-camera"
-    accept="image/*"
-    capture="environment"
-    hidden
-    onchange="aoSelecionarFotosGlobais(this)"
-  />
-  <input
-    type="file"
-    id="input-global-galeria"
-    accept="image/*"
-    multiple
-    hidden
-    onchange="aoSelecionarFotosGlobais(this)"
-  />
-  <input
-    type="file"
-    id="input-global-arquivo"
-    accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx,.zip,.rar,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    hidden
-    onchange="aoSelecionarArquivoGlobal(this)"
-  />
-
-  
-  <!-- MODAL 14: EXCLUIR O.S. DEFINITIVAMENTE DA LIXEIRA (EXCLUSIVO SUPER ADMIN) -->
-  <div id="modal-excluir-definitivo" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-excluir-definitivo')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2 style="color: #b91c1c;">Excluir Definitivamente — O.S. <span id="excluir-def-os-id-label"></span></h2>
-        <button type="button" class="close-btn" onclick="fecharModalExcluirDefinitivo()">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div class="box-alerta-irreversivel">
-          <strong>Atenção — ação irreversível!</strong>
-          <p style="margin-top: 6px;">
-            Esta O.S., todas as suas subtarefas, comentários e arquivos anexados serão apagados <strong>permanentemente</strong> do banco de dados e não poderão ser recuperados.
-          </p>
-        </div>
-        <input type="hidden" id="hidden-excluir-def-os-id" />
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn-outline" onclick="fecharModalExcluirDefinitivo()">Cancelar</button>
-        <button type="button" id="btn-confirmar-exclusao-def" class="btn-danger" onclick="confirmarExclusaoDefinitivaOS()">
-          Excluir Definitivamente
-        </button>
-      </div>
-    </div>
-  </div>
-
-  
-  <!-- MODAL 15: INSTALAR APLICATIVO (GUIA PARA IPHONE E FALLBACK ANDROID/PC) -->
-  <div id="modal-instalar-app" class="modal" style="display: none;" onclick="fecharModalAoClicarFora(event, 'modal-instalar-app')">
-    <div class="modal-content modal-sm">
-      <div class="modal-header">
-        <h2>Instalar Aplicativo</h2>
-        <button type="button" class="close-btn" onclick="fecharModalInstalarApp()">&times;</button>
-      </div>
-      <div class="install-modal-hero">
-        <img
-          src="icone.png"
-          alt="Ícone Manutenção Predial"
-          class="install-modal-icon"
-          onerror="this.style.display='none';"
-        />
-        <div>
-          <strong class="install-modal-app-name">Manutenção Predial</strong>
-          <span class="install-modal-app-sub">Acesso rápido direto da tela inicial</span>
-        </div>
-      </div>
-
-      <div id="install-guide-ios" class="install-guide-box" style="display: none;">
-        <p class="install-guide-title">Como instalar no iPhone / iPad (Safari):</p>
-        <ol class="install-steps-list">
-          <li>Toque no ícone de <strong>Compartilhar</strong> <span class="install-key-badge">⬆️</span> na barra inferior do Safari.</li>
-          <li>Role as opções para baixo e toque em <strong>Adicionar à Tela de Início</strong>.</li>
-          <li>Toque em <strong>Adicionar</strong> no canto superior direito.</li>
-        </ol>
-      </div>
-
-      <div id="install-guide-generic" class="install-guide-box" style="display: none;">
-        <p class="install-guide-title">Como instalar no Android ou Computador:</p>
-        <ol class="install-steps-list">
-          <li>Abra o menu do navegador (ícone <strong>⋮</strong> no canto superior direito).</li>
-          <li>Toque em <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>.</li>
-          <li>Confirme tocando em <strong>Instalar</strong>.</li>
-        </ol>
-      </div>
-
-      <div class="modal-footer">
-        <button type="button" class="btn-primary" onclick="fecharModalInstalarApp()">Entendi</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="app.js?v=12"></script>
+  <script src="app.js"></script>
 </body>
 </html>
