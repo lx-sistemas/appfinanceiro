@@ -251,6 +251,10 @@ function getTop5HTML(resumoDict) {
 }
 
 let rendaAlineMes = 0, rendaLeoMes = 0, tetoAlineMes = 0, tetoLeoMes = 0, gastosAlineMes = 0, gastosLeoMes = 0;
+let saldosOutrosDict = {};
+let saldoOutroSelecionado = null;
+let emojiSaldoSelecionado = '💵';
+const emojisSaldoOpcoes = ['💵', '🛒', '💊', '🍔', '🏠', '🔧', '👕', '🎁', '📱', '📌'];
 
 function atualizarTela() {
   document.getElementById('mesAtual').innerText = meses[mesAtualIndex];
@@ -266,9 +270,12 @@ function atualizarTela() {
 
   let valeAline = 0, valeLeo = 0, valeTotal = 0;
   let pagAline = 0, pagLeo = 0, pagTotal = 0;
+  let rendaValeAlineVal = 0, rendaValeLeoVal = 0, rendaPagAlineVal = 0, rendaPagLeoVal = 0;
+  let rendaExtraAlineVal = 0, rendaExtraLeoVal = 0;
   let cartaoNubank = 0, cartaoItau = 0, cartaoMercado = 0, cartaoTotal = 0;
   let poupAline = 0, poupLeo = 0, poupTotal = 0;
   let saldoPao = 0, saldoRacao = 0, saldoGasolina = 0;
+  saldosOutrosDict = {};
   let ultimaDataSaldo = "Nunca";
   
   let dictValeAline = {}, dictValeLeo = {}, dictPagAline = {}, dictPagLeo = {};
@@ -281,28 +288,31 @@ function atualizarTela() {
   contas.forEach((conta, index) => {
     if (conta.tipo === 'renda') {
        let val = Number(conta.valorOriginal) || 0;
-       if(conta.descricao === 'Renda_Vale_Aline') { document.getElementById('rendaValeAline').value = val; rendaAlineMes += val; }
-       if(conta.descricao === 'Renda_Vale_Leo') { document.getElementById('rendaValeLeo').value = val; rendaLeoMes += val; }
-       if(conta.descricao === 'Renda_Pag_Aline') { document.getElementById('rendaPagAline').value = val; rendaAlineMes += val; }
-       if(conta.descricao === 'Renda_Pag_Leo') { document.getElementById('rendaPagLeo').value = val; rendaLeoMes += val; }
-       if(conta.descricao === 'Renda_Pensao') { document.getElementById('rendaPensao').value = val; rendaAlineMes += val; }
+       if(conta.descricao === 'Renda_Vale_Aline') { document.getElementById('rendaValeAline').value = val; rendaAlineMes += val; rendaValeAlineVal = val; }
+       if(conta.descricao === 'Renda_Vale_Leo') { document.getElementById('rendaValeLeo').value = val; rendaLeoMes += val; rendaValeLeoVal = val; }
+       if(conta.descricao === 'Renda_Pag_Aline') { document.getElementById('rendaPagAline').value = val; rendaAlineMes += val; rendaPagAlineVal += val; }
+       if(conta.descricao === 'Renda_Pag_Leo') { document.getElementById('rendaPagLeo').value = val; rendaLeoMes += val; rendaPagLeoVal += val; }
+       if(conta.descricao === 'Renda_Pensao') { document.getElementById('rendaPensao').value = val; rendaAlineMes += val; rendaPagAlineVal += val; }
        if(conta.descricao === 'Teto_Aline') { document.getElementById('tetoAline').value = val; tetoAlineMes = val; }
        if(conta.descricao === 'Teto_Leo') { document.getElementById('tetoLeo').value = val; tetoLeoMes = val; }
     }
     else if (conta.tipo === 'renda_extra') {
        if (Number(conta.mes) === mesAtualIndex && Number(conta.ano) === anoAtual) {
           let val = Number(conta.valorOriginal) || 0;
-          if (conta.divisao === 'aline') rendaAlineMes += val;
-          else if (conta.divisao === 'leo') rendaLeoMes += val;
-          else { rendaAlineMes += val/2; rendaLeoMes += val/2; }
+          if (conta.divisao === 'aline') { rendaAlineMes += val; rendaExtraAlineVal += val; }
+          else if (conta.divisao === 'leo') { rendaLeoMes += val; rendaExtraLeoVal += val; }
+          else { rendaAlineMes += val/2; rendaLeoMes += val/2; rendaExtraAlineVal += val/2; rendaExtraLeoVal += val/2; }
           rendasExtrasMesAtuais.push({ idx: index, conta: conta });
           extratoItens.push({ idx: index, conta: conta, isRenda: true });
        }
     }
     else if (conta.tipo === 'saldo') {
       if (conta.descricao === 'Pão') saldoPao = Number(conta.valorOriginal);
-      if (conta.descricao === 'Ração') saldoRacao = Number(conta.valorOriginal);
-      if (conta.descricao === 'Gasolina') saldoGasolina = Number(conta.valorOriginal);
+      else if (conta.descricao === 'Ração') saldoRacao = Number(conta.valorOriginal);
+      else if (conta.descricao === 'Gasolina') saldoGasolina = Number(conta.valorOriginal);
+      else if (conta.descricao) {
+        saldosOutrosDict[conta.descricao] = { descricao: conta.descricao, valor: Number(conta.valorOriginal) || 0, conta: conta };
+      }
       if (conta.periodo && conta.periodo !== 'ambos') ultimaDataSaldo = conta.periodo; 
     }
     else if (conta.tipo === 'poupanca') {
@@ -399,6 +409,38 @@ function atualizarTela() {
   document.getElementById('pagAline').innerText = pagAline.toFixed(2).replace('.', ',');
   document.getElementById('pagLeo').innerText = pagLeo.toFixed(2).replace('.', ',');
   document.getElementById('pagTotal').innerText = pagTotal.toFixed(2).replace('.', ',');
+
+  // Resumo Entrada / Gasto / Livre por período (Vale e Pagamento)
+  let valeLivreAline = rendaValeAlineVal - valeAline;
+  let valeLivreLeo = rendaValeLeoVal - valeLeo;
+  let pagEntAlineTotal = rendaPagAlineVal + rendaExtraAlineVal;
+  let pagEntLeoTotal = rendaPagLeoVal + rendaExtraLeoVal;
+  let pagLivreAline = pagEntAlineTotal - pagAline;
+  let pagLivreLeo = pagEntLeoTotal - pagLeo;
+
+  document.getElementById('valeEntradaAline').innerText = rendaValeAlineVal.toFixed(2).replace('.', ',');
+  document.getElementById('valeGastoAline').innerText = valeAline.toFixed(2).replace('.', ',');
+  document.getElementById('valeLivreAline').innerText = valeLivreAline.toFixed(2).replace('.', ',');
+  document.getElementById('valeLabelLivreAline').className = valeLivreAline < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
+  document.getElementById('valeLivreAlineContainer').className = valeLivreAline < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
+
+  document.getElementById('valeEntradaLeo').innerText = rendaValeLeoVal.toFixed(2).replace('.', ',');
+  document.getElementById('valeGastoLeo').innerText = valeLeo.toFixed(2).replace('.', ',');
+  document.getElementById('valeLivreLeo').innerText = valeLivreLeo.toFixed(2).replace('.', ',');
+  document.getElementById('valeLabelLivreLeo').className = valeLivreLeo < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
+  document.getElementById('valeLivreLeoContainer').className = valeLivreLeo < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
+
+  document.getElementById('pagEntradaAline').innerText = pagEntAlineTotal.toFixed(2).replace('.', ',');
+  document.getElementById('pagGastoAline').innerText = pagAline.toFixed(2).replace('.', ',');
+  document.getElementById('pagLivreAline').innerText = pagLivreAline.toFixed(2).replace('.', ',');
+  document.getElementById('pagLabelLivreAline').className = pagLivreAline < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
+  document.getElementById('pagLivreAlineContainer').className = pagLivreAline < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
+
+  document.getElementById('pagEntradaLeo').innerText = pagEntLeoTotal.toFixed(2).replace('.', ',');
+  document.getElementById('pagGastoLeo').innerText = pagLeo.toFixed(2).replace('.', ',');
+  document.getElementById('pagLivreLeo').innerText = pagLivreLeo.toFixed(2).replace('.', ',');
+  document.getElementById('pagLabelLivreLeo').className = pagLivreLeo < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
+  document.getElementById('pagLivreLeoContainer').className = pagLivreLeo < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
   document.getElementById('cartaoNubank').innerText = cartaoNubank.toFixed(2).replace('.', ',');
   document.getElementById('cartaoItau').innerText = cartaoItau.toFixed(2).replace('.', ',');
   document.getElementById('cartaoMercado').innerText = cartaoMercado.toFixed(2).replace('.', ',');
@@ -443,9 +485,11 @@ function atualizarTela() {
   document.getElementById('poupTextoMeta').innerText = `${numeroMeta}ª META: R$ ${valorMetaAtual.toLocaleString('pt-BR')}`;
   document.getElementById('poupBarra').style.width = `${porcentagem}%`;
 
+  let totalOutrosSaldo = Object.values(saldosOutrosDict).reduce((acc, item) => acc + (Number(item.valor) || 0), 0);
   document.getElementById('saldoPao').innerText = saldoPao.toFixed(2).replace('.', ',');
   document.getElementById('saldoRacao').innerText = saldoRacao.toFixed(2).replace('.', ',');
   document.getElementById('saldoGasolina').innerText = saldoGasolina.toFixed(2).replace('.', ',');
+  document.getElementById('saldoOutros').innerText = totalOutrosSaldo.toFixed(2).replace('.', ',');
   document.getElementById('dataUltimoSaldo').innerText = `Atualizado em ${ultimaDataSaldo}`;
 
   renderizarGraficos();
@@ -666,17 +710,197 @@ function gerarResumoDividas() {
 }
 
 // ================= SALDO ATUAL E POUPANÇA =================
-function abrirModalSaldo() { document.getElementById('saldoValor').value = ''; document.getElementById('modalSaldo').classList.remove('escondido'); }
+function formatarRotuloSaldoOutro(desc) {
+  let texto = String(desc || '').trim();
+  if (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(texto)) return texto;
+  return `💵 ${texto}`;
+}
+
+function popularSelectSaldoItens(itemPreSelecionado = null) {
+  const select = document.getElementById('saldoItem');
+  let html = `
+    <option value="Pão">🥖 Pão</option>
+    <option value="Ração">🐕 Ração</option>
+    <option value="Gasolina">⛽ Gasolina</option>
+  `;
+  const chavesOutros = Object.keys(saldosOutrosDict).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  chavesOutros.forEach(desc => {
+    const label = formatarRotuloSaldoOutro(desc);
+    const valEsc = desc.replace(/"/g, '&quot;');
+    html += `<option value="${valEsc}">${label}</option>`;
+  });
+  select.innerHTML = html;
+  if (itemPreSelecionado) select.value = itemPreSelecionado;
+}
+
+function abrirModalSaldo(itemPreSelecionado = null) {
+  popularSelectSaldoItens(itemPreSelecionado);
+  document.getElementById('saldoValor').value = '';
+  document.getElementById('modalSaldo').classList.remove('escondido');
+}
 function fecharModalSaldo() { document.getElementById('modalSaldo').classList.add('escondido'); }
 function obterDataHoraFormatada() { const d=new Date(); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()} - ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
 
 async function salvarNovoSaldo() {
-  let item = document.getElementById('saldoItem').value; let valor = parseFloat(document.getElementById('saldoValor').value.replace(',', '.')); if(isNaN(valor)) return alert("Digite um valor!");
+  let item = document.getElementById('saldoItem').value;
+  let valor = parseFloat(document.getElementById('saldoValor').value.replace(',', '.'));
+  if(isNaN(valor)) return alert("Digite um valor!");
+
+  let antigos = contas.filter(c => c.tipo === 'saldo' && c.descricao === item);
   let novoSaldo = { tipo: 'saldo', descricao: item, divisao: 'ambos', periodo: obterDataHoraFormatada(), mes: mesAtualIndex, ano: anoAtual, valorOriginal: valor, valorAline: 0, valorLeo: 0 };
   const btn = document.getElementById('btnSalvarSaldo'); btn.innerText = "Salvando..."; btn.disabled = true;
-  contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao === item)); contas.push(novoSaldo); atualizarTela();
-  try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(novoSaldo) }); } catch(e){}
+  contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao === item));
+  contas.push(novoSaldo);
+  atualizarTela();
+  try {
+    for (let old of antigos) {
+      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }) });
+      await new Promise(r => setTimeout(r, 150));
+    }
+    await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify(novoSaldo) });
+  } catch(e){}
   fecharModalSaldo(); btn.innerText = "Salvar Saldo"; btn.disabled = false;
+}
+
+function renderizarEmojisSaldo() {
+  const container = document.getElementById('listaEmojisSaldo');
+  if (!container) return;
+  container.innerHTML = emojisSaldoOpcoes.map(emoji => {
+    const ativo = emoji === emojiSaldoSelecionado;
+    const cls = ativo
+      ? 'bg-emerald-100 dark:bg-emerald-900/50 border-2 border-emerald-500 scale-105'
+      : 'bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700';
+    return `<button type="button" onclick="selecionarEmojiSaldo('${emoji}')" class="w-10 h-10 rounded-xl text-xl flex items-center justify-center transition-all ${cls}">${emoji}</button>`;
+  }).join('');
+}
+
+function selecionarEmojiSaldo(emoji) {
+  emojiSaldoSelecionado = emoji;
+  renderizarEmojisSaldo();
+}
+
+function abrirModalAddSaldo() {
+  emojiSaldoSelecionado = '💵';
+  renderizarEmojisSaldo();
+  document.getElementById('addSaldoNome').value = '';
+  document.getElementById('addSaldoValor').value = '';
+  document.getElementById('modalAddSaldo').classList.remove('escondido');
+}
+
+function fecharModalAddSaldo() {
+  document.getElementById('modalAddSaldo').classList.add('escondido');
+}
+
+async function salvarAddSaldo() {
+  let nomeRaw = document.getElementById('addSaldoNome').value.trim();
+  let valor = parseFloat(document.getElementById('addSaldoValor').value.replace(',', '.'));
+  if (!nomeRaw) return alert("Digite o nome do item!");
+  if (isNaN(valor)) return alert("Digite um valor!");
+
+  let nomeLimpoLower = nomeRaw.toLowerCase();
+  let descricaoFinal = '';
+  if (nomeLimpoLower === 'pão' || nomeLimpoLower === 'pao') descricaoFinal = 'Pão';
+  else if (nomeLimpoLower === 'ração' || nomeLimpoLower === 'racao') descricaoFinal = 'Ração';
+  else if (nomeLimpoLower === 'gasolina') descricaoFinal = 'Gasolina';
+  else if (/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(nomeRaw)) descricaoFinal = nomeRaw;
+  else descricaoFinal = `${emojiSaldoSelecionado} ${nomeRaw}`;
+
+  let antigos = contas.filter(c => c.tipo === 'saldo' && c.descricao.toLowerCase() === descricaoFinal.toLowerCase());
+  let novoSaldo = { tipo: 'saldo', descricao: descricaoFinal, divisao: 'ambos', periodo: obterDataHoraFormatada(), mes: mesAtualIndex, ano: anoAtual, valorOriginal: valor, valorAline: 0, valorLeo: 0 };
+
+  const btn = document.getElementById('btnSalvarAddSaldo');
+  btn.innerText = "Salvando...";
+  btn.disabled = true;
+
+  contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao.toLowerCase() === descricaoFinal.toLowerCase()));
+  contas.push(novoSaldo);
+  atualizarTela();
+
+  try {
+    for (let old of antigos) {
+      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }) });
+      await new Promise(r => setTimeout(r, 150));
+    }
+    await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify(novoSaldo) });
+  } catch(e){}
+
+  fecharModalAddSaldo();
+  btn.innerText = "Adicionar Saldo";
+  btn.disabled = false;
+}
+
+function abrirModalSaldoOutros() {
+  renderizarListaSaldoOutros();
+  document.getElementById('modalSaldoOutros').classList.remove('escondido');
+}
+
+function fecharModalSaldoOutros() {
+  document.getElementById('modalSaldoOutros').classList.add('escondido');
+}
+
+function renderizarListaSaldoOutros() {
+  const container = document.getElementById('listaSaldoOutrosConteudo');
+  const itens = Object.values(saldosOutrosDict).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+  let total = itens.reduce((acc, item) => acc + (Number(item.valor) || 0), 0);
+  document.getElementById('saldoOutrosModalTotal').innerText = total.toFixed(2).replace('.', ',');
+
+  if (itens.length === 0) {
+    container.innerHTML = '<p class="text-center text-gray-500 text-sm mt-8">Nenhum item adicionado em Outros ainda.<br><span class="text-xs text-gray-400">Use o botão "+ Adicionar" para criar novos saldos.</span></p>';
+    return;
+  }
+
+  container.innerHTML = itens.map(item => {
+    const rotulo = formatarRotuloSaldoOutro(item.descricao);
+    const descEsc = encodeURIComponent(item.descricao);
+    return `
+      <div onclick="abrirAcaoSaldoOutro('${descEsc}')" class="flex justify-between items-center bg-gray-50 hover:bg-purple-50 dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 cursor-pointer transition-colors">
+        <span class="font-bold text-gray-700 dark:text-gray-300 pr-2">${rotulo}:</span>
+        <span class="font-black text-gray-900 dark:text-white text-lg whitespace-nowrap">R$ ${Number(item.valor).toFixed(2).replace('.', ',')}</span>
+      </div>`;
+  }).join('');
+}
+
+function abrirAcaoSaldoOutro(descEncoded) {
+  saldoOutroSelecionado = decodeURIComponent(descEncoded);
+  document.getElementById('acaoSaldoOutroTitulo').innerText = formatarRotuloSaldoOutro(saldoOutroSelecionado);
+  document.getElementById('modalAcaoSaldoOutro').classList.remove('escondido');
+}
+
+function fecharAcaoSaldoOutro() {
+  document.getElementById('modalAcaoSaldoOutro').classList.add('escondido');
+}
+
+function editarSaldoOutroSelecionado() {
+  if (!saldoOutroSelecionado) return;
+  const alvo = saldoOutroSelecionado;
+  fecharAcaoSaldoOutro();
+  fecharModalSaldoOutros();
+  abrirModalSaldo(alvo);
+}
+
+async function excluirSaldoOutroSelecionado() {
+  if (!saldoOutroSelecionado) return;
+  if (!confirm(`Excluir "${formatarRotuloSaldoOutro(saldoOutroSelecionado)}" de Outros Saldos?`)) return;
+
+  const alvo = saldoOutroSelecionado;
+  const btn = document.getElementById('btnExcluirSaldoOutro');
+  if (btn) { btn.innerText = "Excluindo..."; btn.disabled = true; }
+
+  const itensParaRemover = contas.filter(c => c.tipo === 'saldo' && c.descricao === alvo);
+  contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao === alvo));
+  atualizarTela();
+  renderizarListaSaldoOutros();
+
+  try {
+    for (let item of itensParaRemover) {
+      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' }) });
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch(e){}
+
+  if (btn) { btn.innerText = "🗑️ EXCLUIR"; btn.disabled = false; }
+  fecharAcaoSaldoOutro();
+  saldoOutroSelecionado = null;
 }
 
 function abrirModalPoupanca() { document.getElementById('poupValor').value = ''; document.getElementById('poupDesc').value = ''; document.getElementById('modalPoupanca').classList.remove('escondido'); }
