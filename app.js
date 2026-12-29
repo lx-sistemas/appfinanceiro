@@ -201,7 +201,7 @@ swipeArea.addEventListener('scroll', () => {
 
 verificarAppInstalado();
 verificarTemaSalvo();
-buscarDadosDaPlanilha();
+iniciarAppComFila();
 
 // ================= TEMA E DADOS =================
 function toggleDarkMode() {
@@ -225,6 +225,10 @@ function atualizarIconeTema(isDark) {
 }
 
 async function buscarDadosDaPlanilha() {
+  if (filaSync.length > 0 || syncEmAndamento) {
+    atualizarBannerSync();
+    return;
+  }
   try {
     const resposta = await fetch(URL_PLANILHA);
     contas = await resposta.json();
@@ -251,6 +255,7 @@ function getTop5HTML(resumoDict) {
 }
 
 let rendaAlineMes = 0, rendaLeoMes = 0, tetoAlineMes = 0, tetoLeoMes = 0, gastosAlineMes = 0, gastosLeoMes = 0;
+let saldosFixosDict = { 'Pão': 0, 'Ração': 0, 'Gasolina': 0 };
 let saldosOutrosDict = {};
 let saldoOutroSelecionado = null;
 let emojiSaldoSelecionado = '💵';
@@ -485,11 +490,13 @@ function atualizarTela() {
   document.getElementById('poupTextoMeta').innerText = `${numeroMeta}ª META: R$ ${valorMetaAtual.toLocaleString('pt-BR')}`;
   document.getElementById('poupBarra').style.width = `${porcentagem}%`;
 
+  saldosFixosDict = { 'Pão': saldoPao, 'Ração': saldoRacao, 'Gasolina': saldoGasolina };
   let totalOutrosSaldo = Object.values(saldosOutrosDict).reduce((acc, item) => acc + (Number(item.valor) || 0), 0);
+  let totalTodosSaldos = saldoPao + saldoRacao + saldoGasolina + totalOutrosSaldo;
   document.getElementById('saldoPao').innerText = saldoPao.toFixed(2).replace('.', ',');
   document.getElementById('saldoRacao').innerText = saldoRacao.toFixed(2).replace('.', ',');
   document.getElementById('saldoGasolina').innerText = saldoGasolina.toFixed(2).replace('.', ',');
-  document.getElementById('saldoOutros').innerText = totalOutrosSaldo.toFixed(2).replace('.', ',');
+  document.getElementById('saldoOutros').innerText = totalTodosSaldos.toFixed(2).replace('.', ',');
   document.getElementById('dataUltimoSaldo').innerText = `Atualizado em ${ultimaDataSaldo}`;
 
   renderizarGraficos();
@@ -512,39 +519,161 @@ function renderizarGraficos() {
    chartLeoInst = new Chart(ctxLeo, { type: 'doughnut', data: { datasets: [{ data: [gastosLeoMes, restanteTetoL], backgroundColor: [corGastos, corLivre], borderWidth: 0 }] }, options: { cutout: '75%', responsive: true, maintainAspectRatio: false, plugins: { tooltip: { enabled: false } } } });
 }
 
-// ================= COMUNICAÇÃO COM PLANILHA =================
-async function fetchComRetry(url, options, retries = 3) {
+// ================= COMUNICAÇÃO COM PLANILHA (FILA RÁPIDA & PERSISTENTE) =================
+const STORAGE_FILA_KEY = 'financas_fila_sync_v1';
+let filaSync = [];
+let syncEmAndamento = false;
+let syncTotalLote = 0;
+let syncConcluidosLote = 0;
+let syncHideTimer = null;
+
+function carregarFilaLocal() {
+  try {
+    const salvo = localStorage.getItem(STORAGE_FILA_KEY);
+    if (salvo) {
+      const parsed = JSON.parse(salvo);
+      if (Array.isArray(parsed)) filaSync = parsed;
+    }
+  } catch (e) { filaSync = []; }
+}
+
+function salvarFilaLocal() {
+  try {
+    if (filaSync.length === 0) localStorage.removeItem(STORAGE_FILA_KEY);
+    else localStorage.setItem(STORAGE_FILA_KEY, JSON.stringify(filaSync));
+  } catch (e) {}
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (filaSync.length > 0 || syncEmAndamento) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+window.addEventListener('online', () => {
+  if (filaSync.length > 0 && !syncEmAndamento) {
+    processarFilaSync();
+  }
+});
+
+async function iniciarAppComFila() {
+  carregarFilaLocal();
+  if (filaSync.length > 0) {
+    syncTotalLote = filaSync.length;
+    syncConcluidosLote = 0;
+    await processarFilaSync();
+  }
+  await buscarDadosDaPlanilha();
+}
+
+function atualizarBannerSync(estado = 'sync', textoCustom = '') {
+  const banner = document.getElementById('syncBanner');
+  const txt = document.getElementById('syncBannerTexto');
+  const pct = document.getElementById('syncBannerPct');
+  const barra = document.getElementById('syncBannerBarra');
+  if (!banner) return;
+
+  if (syncHideTimer) { clearTimeout(syncHideTimer); syncHideTimer = null; }
+
+  if (estado === 'done') {
+    banner.classList.remove('escondido');
+    txt.innerText = textoCustom || '✅ Tudo salvo na nuvem!';
+    pct.innerText = '100%';
+    barra.style.width = '100%';
+    syncHideTimer = setTimeout(() => {
+      if (filaSync.length === 0 && !syncEmAndamento) {
+        banner.classList.add('escondido');
+      }
+    }, 1800);
+    return;
+  }
+
+  if (estado === 'retry') {
+    banner.classList.remove('escondido');
+    txt.innerText = textoCustom || '⏳ Reconectando com a planilha...';
+    return;
+  }
+
+  if (filaSync.length > 0 || syncEmAndamento) {
+    banner.classList.remove('escondido');
+    const total = Math.max(syncTotalLote, syncConcluidosLote + filaSync.length, 1);
+    const feitos = Math.min(syncConcluidosLote, total);
+    const perc = Math.round((feitos / total) * 100);
+    const rotulo = (filaSync[0] && filaSync[0].rotulo) ? filaSync[0].rotulo : 'Sincronizando';
+    txt.innerText = total > 1 ? `☁️ ${rotulo} (${feitos}/${total})...` : `☁️ ${rotulo}...`;
+    pct.innerText = `${perc}%`;
+    barra.style.width = `${Math.max(perc, 8)}%`;
+  } else {
+    banner.classList.add('escondido');
+  }
+}
+
+async function fetchComRetry(url, options, retries = 5) {
     for (let i = 0; i < retries; i++) {
         try {
             let response = await fetch(url, options);
             if (response.ok) return response;
         } catch (e) {}
-        await new Promise(r => setTimeout(r, 500));
+        if (i >= 1) atualizarBannerSync('retry', `⏳ Tentando novamente (${i + 1}/${retries})...`);
+        await new Promise(r => setTimeout(r, 300 * (i + 1)));
     }
-    return fetch(url, options);
+    throw new Error('Falha de conexão após retentativas');
 }
 
-async function executarLoteFetch(itens, mapeador, btnElement = null, prefixo = "Salvando") {
-    if (btnElement && !btnElement.classList.contains('relative')) {
-        btnElement.classList.add('relative', 'overflow-hidden');
+function enfileirarSync(payloads, rotulo = 'Salvando') {
+  if (!Array.isArray(payloads) || payloads.length === 0) return;
+  if (!syncEmAndamento && filaSync.length === 0) {
+    syncTotalLote = 0;
+    syncConcluidosLote = 0;
+  }
+  payloads.forEach(p => filaSync.push({ payload: p, rotulo }));
+  syncTotalLote += payloads.length;
+  salvarFilaLocal();
+  atualizarBannerSync('sync');
+  if (!syncEmAndamento) {
+    processarFilaSync();
+  }
+}
+
+async function processarFilaSync() {
+  if (syncEmAndamento) return;
+  syncEmAndamento = true;
+  atualizarBannerSync('sync');
+
+  while (filaSync.length > 0) {
+    if (!navigator.onLine) {
+      atualizarBannerSync('retry', '📡 Sem internet — aguardando conexão...');
+      await new Promise(r => setTimeout(r, 2000));
+      continue;
     }
-    for (let i = 0; i < itens.length; i++) {
-        let payload = JSON.stringify(mapeador(itens[i]));
-        await fetchComRetry(URL_PLANILHA, { method: "POST", body: payload });
-        if (btnElement) {
-            let progresso = Math.round(((i + 1) / itens.length) * 100);
-            btnElement.innerHTML = `
-                <div class="absolute left-0 top-0 bottom-0 bg-black/20 dark:bg-white/20 transition-all duration-200" style="width: ${progresso}%"></div>
-                <span class="relative z-10">${prefixo} ${progresso}% <span class="text-xs opacity-80">(${i + 1}/${itens.length})</span></span>
-            `;
-        }
-        await new Promise(r => setTimeout(r, 150)); 
+
+    const item = filaSync[0];
+    try {
+      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify(item.payload) });
+      filaSync.shift();
+      syncConcluidosLote++;
+      salvarFilaLocal();
+      atualizarBannerSync('sync');
+      if (filaSync.length > 0) {
+        await new Promise(r => setTimeout(r, 25)); // Intervalo mínimo seguro pós-confirmação
+      }
+    } catch (e) {
+      atualizarBannerSync('retry', '⚠️ Conexão instável — tentando novamente...');
+      await new Promise(r => setTimeout(r, 2000));
     }
+  }
+
+  syncEmAndamento = false;
+  syncTotalLote = 0;
+  syncConcluidosLote = 0;
+  salvarFilaLocal();
+  atualizarBannerSync('done');
 }
 
 // ================= DADOS: RENDAS, TETOS E RESUMOS =================
 async function salvarRendasFixas() {
-  const btn = document.getElementById('btnSalvarRendas'); btn.innerText = "Salvando (Aguarde)..."; btn.disabled = true;
+  const btn = document.getElementById('btnSalvarRendas');
   const novasRendas = [
     { desc: 'Renda_Vale_Aline', val: document.getElementById('rendaValeAline').value },
     { desc: 'Renda_Vale_Leo', val: document.getElementById('rendaValeLeo').value },
@@ -552,35 +681,78 @@ async function salvarRendasFixas() {
     { desc: 'Renda_Pag_Leo', val: document.getElementById('rendaPagLeo').value },
     { desc: 'Renda_Pensao', val: document.getElementById('rendaPensao').value }
   ];
+
+  let anterioresMap = {};
+  contas.forEach(c => {
+    if (c.tipo === 'renda' && c.descricao.startsWith('Renda_')) {
+      anterioresMap[c.descricao] = Number(c.valorOriginal);
+    }
+  });
+
   contas = contas.filter(c => !(c.tipo === 'renda' && c.descricao.startsWith('Renda_')));
-  for(let r of novasRendas) {
+  let opsSync = [];
+
+  for (let r of novasRendas) {
     let valFloat = parseFloat(r.val.replace(',', '.'));
-    if(!isNaN(valFloat)) {
-       let obj = { tipo: 'renda', descricao: r.desc, divisao: 'nenhuma', periodo: 'mensal', mes: 99, ano: 9999, valorOriginal: valFloat, valorAline: 0, valorLeo: 0 };
-       contas.push(obj);
-       try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' }) }); await new Promise(res => setTimeout(res, 400)); await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(obj) }); await new Promise(res => setTimeout(res, 400)); } catch(e) {}
-    } else {
-       try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' }) }); await new Promise(res => setTimeout(res, 400)); } catch(e) {}
+    let tinhaAntes = Object.prototype.hasOwnProperty.call(anterioresMap, r.desc);
+    let valAntes = anterioresMap[r.desc];
+
+    if (!isNaN(valFloat)) {
+      let obj = { tipo: 'renda', descricao: r.desc, divisao: 'nenhuma', periodo: 'mensal', mes: 99, ano: 9999, valorOriginal: valFloat, valorAline: 0, valorLeo: 0 };
+      contas.push(obj);
+      if (!tinhaAntes || valAntes !== valFloat) {
+        if (tinhaAntes) opsSync.push({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' });
+        opsSync.push(obj);
+      }
+    } else if (tinhaAntes) {
+      opsSync.push({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' });
     }
   }
-  atualizarTela(); btn.innerText = "Salvo com sucesso!"; btn.disabled = false; setTimeout(() => { btn.innerText = "Salvar Entradas Fixas"; }, 3000);
+
+  atualizarTela();
+  if (opsSync.length > 0) enfileirarSync(opsSync, 'Salvando entradas');
+  btn.innerText = "Salvo!";
+  setTimeout(() => { btn.innerText = "Salvar Entradas Fixas"; }, 2000);
 }
 
 async function salvarTetoFixas() {
-  const btn = document.getElementById('btnSalvarTeto'); btn.innerText = "Salvando (Aguarde)..."; btn.disabled = true;
-  const novosTetos = [ { desc: 'Teto_Aline', val: document.getElementById('tetoAline').value }, { desc: 'Teto_Leo', val: document.getElementById('tetoLeo').value } ];
+  const btn = document.getElementById('btnSalvarTeto');
+  const novosTetos = [
+    { desc: 'Teto_Aline', val: document.getElementById('tetoAline').value },
+    { desc: 'Teto_Leo', val: document.getElementById('tetoLeo').value }
+  ];
+
+  let anterioresMap = {};
+  contas.forEach(c => {
+    if (c.tipo === 'renda' && c.descricao.startsWith('Teto_')) {
+      anterioresMap[c.descricao] = Number(c.valorOriginal);
+    }
+  });
+
   contas = contas.filter(c => !(c.tipo === 'renda' && c.descricao.startsWith('Teto_')));
-  for(let r of novosTetos) {
+  let opsSync = [];
+
+  for (let r of novosTetos) {
     let valFloat = parseFloat(r.val.replace(',', '.'));
-    if(!isNaN(valFloat)) {
-       let obj = { tipo: 'renda', descricao: r.desc, divisao: 'nenhuma', periodo: 'mensal', mes: 99, ano: 9999, valorOriginal: valFloat, valorAline: 0, valorLeo: 0 };
-       contas.push(obj);
-       try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' }) }); await new Promise(res => setTimeout(res, 400)); await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(obj) }); await new Promise(res => setTimeout(res, 400)); } catch(e) {}
-    } else {
-       try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' }) }); await new Promise(res => setTimeout(res, 400)); } catch(e) {}
+    let tinhaAntes = Object.prototype.hasOwnProperty.call(anterioresMap, r.desc);
+    let valAntes = anterioresMap[r.desc];
+
+    if (!isNaN(valFloat)) {
+      let obj = { tipo: 'renda', descricao: r.desc, divisao: 'nenhuma', periodo: 'mensal', mes: 99, ano: 9999, valorOriginal: valFloat, valorAline: 0, valorLeo: 0 };
+      contas.push(obj);
+      if (!tinhaAntes || valAntes !== valFloat) {
+        if (tinhaAntes) opsSync.push({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' });
+        opsSync.push(obj);
+      }
+    } else if (tinhaAntes) {
+      opsSync.push({ acao: 'excluir', descricao: r.desc, mes: 99, ano: 9999, modo: 'apenas_este' });
     }
   }
-  atualizarTela(); btn.innerText = "Salvo com sucesso!"; btn.disabled = false; setTimeout(() => { btn.innerText = "Salvar Teto de Gastos"; }, 3000);
+
+  atualizarTela();
+  if (opsSync.length > 0) enfileirarSync(opsSync, 'Salvando teto');
+  btn.innerText = "Salvo!";
+  setTimeout(() => { btn.innerText = "Salvar Teto de Gastos"; }, 2000);
 }
 
 function abrirModalRendaExtra() { document.getElementById('rendaExtraDesc').value = ''; document.getElementById('rendaExtraValor').value = ''; document.getElementById('rendaExtraParcelas').value = '1'; document.getElementById('modalRendaExtra').classList.remove('escondido'); }
@@ -590,10 +762,6 @@ async function salvarRendaExtra() {
     let divisao = document.getElementById('rendaExtraPessoa').value; let desc = document.getElementById('rendaExtraDesc').value; let valor = parseFloat(document.getElementById('rendaExtraValor').value.replace(',', '.')); let parc = parseInt(document.getElementById('rendaExtraParcelas').value) || 1;
     if(!desc || isNaN(valor)) return alert("Preencha a descrição e o valor!");
     
-    const btn = document.getElementById('btnSalvarRendaExtra'); 
-    btn.innerHTML = "Preparando..."; 
-    btn.disabled = true;
-    
     let geradas = [];
     for (let i = 0; i < parc; i++) {
         let mD = (mesAtualIndex + i) % 12; let aD = anoAtual + Math.floor((mesAtualIndex + i) / 12);
@@ -602,12 +770,10 @@ async function salvarRendaExtra() {
         if (nc.divisao === 'ambos') { nc.valorAline = valor / 2; nc.valorLeo = valor / 2; } else if (nc.divisao === 'aline') { nc.valorAline = valor; } else { nc.valorLeo = valor; }
         geradas.push(nc);
     }
-    contas.push(...geradas); atualizarTela(); 
-    
-    try { await executarLoteFetch(geradas, (c) => c, btn, "Salvando"); } catch(e){} 
-    fecharModalRendaExtra(); 
-    btn.innerHTML = "Salvar Entrada ☁️"; 
-    btn.disabled = false;
+    contas.push(...geradas);
+    fecharModalRendaExtra();
+    atualizarTela();
+    enfileirarSync(geradas, 'Salvando entrada');
 }
 
 function preencherSubItensResumo() {
@@ -733,10 +899,27 @@ function popularSelectSaldoItens(itemPreSelecionado = null) {
   if (itemPreSelecionado) select.value = itemPreSelecionado;
 }
 
+function obterValorAtualSaldo(item) {
+  if (Object.prototype.hasOwnProperty.call(saldosFixosDict, item)) return saldosFixosDict[item];
+  if (saldosOutrosDict[item]) return saldosOutrosDict[item].valor;
+  return 0;
+}
+
+function atualizarPlaceholderSaldo() {
+  const select = document.getElementById('saldoItem');
+  const inputVal = document.getElementById('saldoValor');
+  if (!select || !inputVal) return;
+  const valAtual = obterValorAtualSaldo(select.value);
+  inputVal.placeholder = `Atual: R$ ${Number(valAtual).toFixed(2).replace('.', ',')}`;
+}
+
 function abrirModalSaldo(itemPreSelecionado = null) {
   popularSelectSaldoItens(itemPreSelecionado);
-  document.getElementById('saldoValor').value = '';
+  const inputVal = document.getElementById('saldoValor');
+  inputVal.value = '';
+  atualizarPlaceholderSaldo();
   document.getElementById('modalSaldo').classList.remove('escondido');
+  if (itemPreSelecionado) setTimeout(() => inputVal.focus(), 120);
 }
 function fecharModalSaldo() { document.getElementById('modalSaldo').classList.add('escondido'); }
 function obterDataHoraFormatada() { const d=new Date(); return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()} - ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
@@ -748,18 +931,15 @@ async function salvarNovoSaldo() {
 
   let antigos = contas.filter(c => c.tipo === 'saldo' && c.descricao === item);
   let novoSaldo = { tipo: 'saldo', descricao: item, divisao: 'ambos', periodo: obterDataHoraFormatada(), mes: mesAtualIndex, ano: anoAtual, valorOriginal: valor, valorAline: 0, valorLeo: 0 };
-  const btn = document.getElementById('btnSalvarSaldo'); btn.innerText = "Salvando..."; btn.disabled = true;
+
   contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao === item));
   contas.push(novoSaldo);
+  fecharModalSaldo();
   atualizarTela();
-  try {
-    for (let old of antigos) {
-      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }) });
-      await new Promise(r => setTimeout(r, 150));
-    }
-    await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify(novoSaldo) });
-  } catch(e){}
-  fecharModalSaldo(); btn.innerText = "Salvar Saldo"; btn.disabled = false;
+
+  let opsSync = antigos.map(old => ({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }));
+  opsSync.push(novoSaldo);
+  enfileirarSync(opsSync, 'Atualizando saldo');
 }
 
 function renderizarEmojisSaldo() {
@@ -808,25 +988,14 @@ async function salvarAddSaldo() {
   let antigos = contas.filter(c => c.tipo === 'saldo' && c.descricao.toLowerCase() === descricaoFinal.toLowerCase());
   let novoSaldo = { tipo: 'saldo', descricao: descricaoFinal, divisao: 'ambos', periodo: obterDataHoraFormatada(), mes: mesAtualIndex, ano: anoAtual, valorOriginal: valor, valorAline: 0, valorLeo: 0 };
 
-  const btn = document.getElementById('btnSalvarAddSaldo');
-  btn.innerText = "Salvando...";
-  btn.disabled = true;
-
   contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao.toLowerCase() === descricaoFinal.toLowerCase()));
   contas.push(novoSaldo);
+  fecharModalAddSaldo();
   atualizarTela();
 
-  try {
-    for (let old of antigos) {
-      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }) });
-      await new Promise(r => setTimeout(r, 150));
-    }
-    await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify(novoSaldo) });
-  } catch(e){}
-
-  fecharModalAddSaldo();
-  btn.innerText = "Adicionar Saldo";
-  btn.disabled = false;
+  let opsSync = antigos.map(old => ({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }));
+  opsSync.push(novoSaldo);
+  enfileirarSync(opsSync, 'Salvando saldo');
 }
 
 function abrirModalSaldoOutros() {
@@ -838,18 +1007,33 @@ function fecharModalSaldoOutros() {
   document.getElementById('modalSaldoOutros').classList.add('escondido');
 }
 
+function editarSaldoFixoDaLista(nomeFixo) {
+  fecharModalSaldoOutros();
+  abrirModalSaldo(nomeFixo);
+}
+
 function renderizarListaSaldoOutros() {
   const container = document.getElementById('listaSaldoOutrosConteudo');
-  const itens = Object.values(saldosOutrosDict).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
-  let total = itens.reduce((acc, item) => acc + (Number(item.valor) || 0), 0);
-  document.getElementById('saldoOutrosModalTotal').innerText = total.toFixed(2).replace('.', ',');
+  const fixos = [
+    { chave: 'Pão', rotulo: '🥖 Pão', valor: Number(saldosFixosDict['Pão']) || 0 },
+    { chave: 'Ração', rotulo: '🐕 Ração', valor: Number(saldosFixosDict['Ração']) || 0 },
+    { chave: 'Gasolina', rotulo: '⛽ Gasolina', valor: Number(saldosFixosDict['Gasolina']) || 0 }
+  ];
+  const outros = Object.values(saldosOutrosDict).sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
 
-  if (itens.length === 0) {
-    container.innerHTML = '<p class="text-center text-gray-500 text-sm mt-8">Nenhum item adicionado em Outros ainda.<br><span class="text-xs text-gray-400">Use o botão "+ Adicionar" para criar novos saldos.</span></p>';
-    return;
-  }
+  const totalFixos = fixos.reduce((acc, item) => acc + item.valor, 0);
+  const totalOutros = outros.reduce((acc, item) => acc + (Number(item.valor) || 0), 0);
+  const totalGeral = totalFixos + totalOutros;
+  document.getElementById('saldoOutrosModalTotal').innerText = totalGeral.toFixed(2).replace('.', ',');
 
-  container.innerHTML = itens.map(item => {
+  let htmlFixos = fixos.map(item => `
+    <div onclick="editarSaldoFixoDaLista('${item.chave}')" class="flex justify-between items-center bg-gray-50 hover:bg-purple-50 dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 cursor-pointer transition-colors">
+      <span class="font-bold text-gray-700 dark:text-gray-300 pr-2">${item.rotulo}:</span>
+      <span class="font-black text-gray-900 dark:text-white text-lg whitespace-nowrap">R$ ${item.valor.toFixed(2).replace('.', ',')}</span>
+    </div>
+  `).join('');
+
+  let htmlOutros = outros.map(item => {
     const rotulo = formatarRotuloSaldoOutro(item.descricao);
     const descEsc = encodeURIComponent(item.descricao);
     return `
@@ -858,6 +1042,8 @@ function renderizarListaSaldoOutros() {
         <span class="font-black text-gray-900 dark:text-white text-lg whitespace-nowrap">R$ ${Number(item.valor).toFixed(2).replace('.', ',')}</span>
       </div>`;
   }).join('');
+
+  container.innerHTML = htmlFixos + htmlOutros;
 }
 
 function abrirAcaoSaldoOutro(descEncoded) {
@@ -880,27 +1066,20 @@ function editarSaldoOutroSelecionado() {
 
 async function excluirSaldoOutroSelecionado() {
   if (!saldoOutroSelecionado) return;
-  if (!confirm(`Excluir "${formatarRotuloSaldoOutro(saldoOutroSelecionado)}" de Outros Saldos?`)) return;
+  if (!confirm(`Excluir "${formatarRotuloSaldoOutro(saldoOutroSelecionado)}" dos Saldos?`)) return;
 
   const alvo = saldoOutroSelecionado;
-  const btn = document.getElementById('btnExcluirSaldoOutro');
-  if (btn) { btn.innerText = "Excluindo..."; btn.disabled = true; }
-
   const itensParaRemover = contas.filter(c => c.tipo === 'saldo' && c.descricao === alvo);
   contas = contas.filter(c => !(c.tipo === 'saldo' && c.descricao === alvo));
+
+  fecharAcaoSaldoOutro();
+  saldoOutroSelecionado = null;
   atualizarTela();
   renderizarListaSaldoOutros();
 
-  try {
-    for (let item of itensParaRemover) {
-      await fetchComRetry(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' }) });
-      await new Promise(r => setTimeout(r, 150));
-    }
-  } catch(e){}
-
-  if (btn) { btn.innerText = "🗑️ EXCLUIR"; btn.disabled = false; }
-  fecharAcaoSaldoOutro();
-  saldoOutroSelecionado = null;
+  if (itensParaRemover.length > 0) {
+    enfileirarSync(itensParaRemover.map(item => ({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' })), 'Excluindo saldo');
+  }
 }
 
 function abrirModalPoupanca() { document.getElementById('poupValor').value = ''; document.getElementById('poupDesc').value = ''; document.getElementById('modalPoupanca').classList.remove('escondido'); }
@@ -911,10 +1090,10 @@ async function salvarPoupanca() {
   if(isNaN(valor)) return alert("Digite um valor!");
   let novaPoup = { tipo: 'poupanca', descricao: desc, divisao: divisao, periodo: 'poupanca', mes: mesAtualIndex, ano: anoAtual, valorOriginal: valor, valorAline: 0, valorLeo: 0 };
   if (divisao === 'ambos') { novaPoup.valorAline = valor/2; novaPoup.valorLeo = valor/2; } else if (divisao === 'aline') novaPoup.valorAline = valor; else novaPoup.valorLeo = valor;
-  const btn = document.getElementById('btnSalvarPoupanca'); btn.innerText = "Salvando..."; btn.disabled = true;
-  contas.push(novaPoup); atualizarTela(); 
-  try { await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(novaPoup) }); } catch(e){}
-  fecharModalPoupanca(); btn.innerText = "CONFIRMAR"; btn.disabled = false;
+  contas.push(novaPoup);
+  fecharModalPoupanca();
+  atualizarTela();
+  enfileirarSync([novaPoup], 'Salvando depósito');
 }
 
 // ================= ADICIONAR NOVA CONTA =================
@@ -965,10 +1144,6 @@ function irParaPasso3() {
 async function salvarContaFinal() {
   const v = parseFloat(document.getElementById('inputValor').value.replace(',', '.')); if(isNaN(v)) return alert("Digite o valor!");
   const p = document.getElementById('inputPeriodo').value; let parc = tempConta.parcelas || 1; let geradas = [];
-  
-  const btn = document.getElementById('btnSalvarLote'); 
-  btn.innerHTML = "Preparando..."; 
-  btn.disabled = true;
 
   for (let i = 0; i < parc; i++) {
     let mD = (mesAtualIndex + i) % 12; let aD = anoAtual + Math.floor((mesAtualIndex + i) / 12);
@@ -980,13 +1155,10 @@ async function salvarContaFinal() {
     if (nc.divisao === 'ambos') { nc.valorAline = v / 2; nc.valorLeo = v / 2; } else if (nc.divisao === 'aline') nc.valorAline = v; else nc.valorLeo = v;
     geradas.push(nc);
   }
-  contas.push(...geradas); atualizarTela(); 
-  
-  try { await executarLoteFetch(geradas, (c) => c, btn, "Salvando"); } catch(e){} 
-  
-  fecharModal(); 
-  btn.innerHTML = "Salvar na Nuvem ☁️"; 
-  btn.disabled = false;
+  contas.push(...geradas);
+  fecharModal();
+  atualizarTela();
+  enfileirarSync(geradas, 'Salvando');
 }
 
 // ================= DETALHES, ALTERAR E EXCLUIR =================
@@ -1097,9 +1269,8 @@ async function perguntarExcluirItem() {
       if (!confirm("Excluir?")) return;
   }
   
-  const btn = document.getElementById('btnExcluirItemUI');
-  if (btn) { btn.innerHTML = "Preparando..."; btn.disabled = true; }
-  
+  let opsSync = [];
+
   if (mE === 'encerrar_fixa') {
       let prevData = (anoAtual * 12 + mesAtualIndex) - 1;
       let strDataFim = `(Fixo até ${String((prevData % 12) + 1).padStart(2, '0')}/${Math.floor(prevData / 12)})`;
@@ -1107,17 +1278,14 @@ async function perguntarExcluirItem() {
       let novaDesc = oldDesc.replace(/\(Fixo.*\)/, strDataFim);
       
       contas[itemSelecionado].descricao = novaDesc;
-      atualizarTela();
-      if (btn) btn.innerHTML = "Encerrando...";
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: oldDesc, mes: cR.mes, ano: cR.ano, modo: 'apenas_este' }) });
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(contas[itemSelecionado]) });
+      let snapshotEncerrada = { ...contas[itemSelecionado] };
+      opsSync.push({ acao: 'excluir', descricao: oldDesc, mes: cR.mes, ano: cR.ano, modo: 'apenas_este' });
+      opsSync.push(snapshotEncerrada);
   } 
   else if (mE === 'apagar_fixa_tudo') {
       let oldDesc = cR.descricao;
       contas.splice(itemSelecionado, 1);
-      atualizarTela();
-      if (btn) btn.innerHTML = "Excluindo tudo...";
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: oldDesc, mes: cR.mes, ano: cR.ano, modo: 'apenas_este' }) });
+      opsSync.push({ acao: 'excluir', descricao: oldDesc, mes: cR.mes, ano: cR.ano, modo: 'apenas_este' });
   }
   else {
       let itensParaExcluir = [cR];
@@ -1132,21 +1300,19 @@ async function perguntarExcluirItem() {
       } else {
         contas.splice(itemSelecionado, 1);
       }
-      atualizarTela(); 
-      
-      try { 
-         if (ehP && mE === 'todas_seguintes') {
-             await executarLoteFetch(itensParaExcluir, (item) => ({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' }), btn, "Excluindo");
-         } else {
-             if (btn) btn.innerHTML = "Excluindo...";
-             await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: cR.descricao, mes: cR.mes, ano: cR.ano, modo: mE }) }); 
-         }
-      } catch(e){}
+
+      if (ehP && mE === 'todas_seguintes') {
+          opsSync = itensParaExcluir.map(item => ({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' }));
+      } else {
+          opsSync.push({ acao: 'excluir', descricao: cR.descricao, mes: cR.mes, ano: cR.ano, modo: mE });
+      }
   }
   
-  if (btn) { btn.innerHTML = "🗑️ EXCLUIR"; btn.disabled = false; }
-  fecharAcaoItem(); fecharDetalhes(); 
+  fecharAcaoItem();
+  fecharDetalhes();
   itemSelecionado = null;
+  atualizarTela();
+  enfileirarSync(opsSync, 'Excluindo');
 }
 
 function abrirAlterarItem() { 
@@ -1170,10 +1336,6 @@ async function salvarAlteracao() {
   if (itemSelecionado === null || !contas[itemSelecionado]) return;
   let nD = document.getElementById('altDesc').value; let nV = parseFloat(document.getElementById('altValor').value.replace(',', '.')); let nP = parseInt(document.getElementById('altParcelas').value) || 1;
   if(!nD || isNaN(nV)) return alert("Preencha!"); 
-  
-  const btn = document.getElementById('btnSalvarAlt'); 
-  btn.innerHTML = "Preparando..."; 
-  btn.disabled = true;
   
   let cA = contas[itemSelecionado]; 
   let ehP = /\(\d+\/\d+\)$/.test(cA.descricao); 
@@ -1201,6 +1363,8 @@ async function salvarAlteracao() {
       mE = 'todas_seguintes';
   }
 
+  let opsSync = [];
+
   if (mE === 'alterar_fixa_tudo') {
       let oldDesc = cA.descricao;
       let isEncerradaMatch = oldDesc.match(/\(Fixo até \d{2}\/\d{4}\)/);
@@ -1210,11 +1374,10 @@ async function salvarAlteracao() {
       let nC = { ...cA, descricao: novaDesc, valorOriginal: nV };
       if (nC.divisao === 'ambos') { nC.valorAline = nV / 2; nC.valorLeo = nV / 2; } else if (nC.divisao === 'aline') nC.valorAline = nV; else nC.valorLeo = nV;
       
-      contas.splice(itemSelecionado, 1); contas.push(nC); atualizarTela();
-      
-      btn.innerHTML = "Atualizando...";
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: oldDesc, mes: cA.mes, ano: cA.ano, modo: 'apenas_este' }) });
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(nC) });
+      contas.splice(itemSelecionado, 1);
+      contas.push(nC);
+      opsSync.push({ acao: 'excluir', descricao: oldDesc, mes: cA.mes, ano: cA.ano, modo: 'apenas_este' });
+      opsSync.push(nC);
 
   } else if (mE === 'alterar_fixa_frente') {
       let oldDesc = cA.descricao;
@@ -1223,17 +1386,16 @@ async function salvarAlteracao() {
       let descEncerrada = oldDesc.replace(/\(Fixo.*\)/, strDataFim);
       
       contas[itemSelecionado].descricao = descEncerrada;
+      let snapshotEncerrada = { ...contas[itemSelecionado] };
       
       let novaDesc = nD + " (Fixo)";
       let nC = { tipo: cA.tipo, descricao: novaDesc, divisao: cA.divisao, periodo: cA.periodo, mes: mesAtualIndex, ano: anoAtual, valorOriginal: nV, valorAline: 0, valorLeo: 0 };
       if (nC.divisao === 'ambos') { nC.valorAline = nV / 2; nC.valorLeo = nV / 2; } else if (nC.divisao === 'aline') nC.valorAline = nV; else nC.valorLeo = nV;
       
-      contas.push(nC); atualizarTela();
-      
-      btn.innerHTML = "Criando histórico...";
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: oldDesc, mes: cA.mes, ano: cA.ano, modo: 'apenas_este' }) });
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(contas[itemSelecionado]) });
-      await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify(nC) });
+      contas.push(nC);
+      opsSync.push({ acao: 'excluir', descricao: oldDesc, mes: cA.mes, ano: cA.ano, modo: 'apenas_este' });
+      opsSync.push(snapshotEncerrada);
+      opsSync.push(nC);
       
   } else {
       let itensParaExcluir = [cA];
@@ -1259,21 +1421,19 @@ async function salvarAlteracao() {
         let nC = { tipo: cA.tipo, descricao: dF, divisao: cA.divisao, periodo: cA.periodo, mes: mD, ano: aD, valorOriginal: nV, valorAline: 0, valorLeo: 0 };
         if (nC.divisao === 'ambos') { nC.valorAline = nV / 2; nC.valorLeo = nV / 2; } else if (nC.divisao === 'aline') nC.valorAline = nV; else nC.valorLeo = nV; geradas.push(nC);
       }
-      contas.push(...geradas); atualizarTela();
+      contas.push(...geradas);
       
-      try { 
-         if (ehP && mE === 'todas_seguintes') {
-             await executarLoteFetch(itensParaExcluir, (item) => ({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' }), btn, "Limpando");
-         } else {
-             btn.innerHTML = "Limpando antiga...";
-             await fetch(URL_PLANILHA, { method: "POST", body: JSON.stringify({ acao: 'excluir', descricao: cA.descricao, mes: cA.mes, ano: cA.ano, modo: mE }) }); 
-         }
-         await executarLoteFetch(geradas, (c) => c, btn, "Salvando");
-      } catch(e){}
+      if (ehP && mE === 'todas_seguintes') {
+          opsSync.push(...itensParaExcluir.map(item => ({ acao: 'excluir', descricao: item.descricao, mes: item.mes, ano: item.ano, modo: 'apenas_este' })));
+      } else {
+          opsSync.push({ acao: 'excluir', descricao: cA.descricao, mes: cA.mes, ano: cA.ano, modo: mE });
+      }
+      opsSync.push(...geradas);
   }
   
-  fecharAlterar(); fecharDetalhes(); 
-  btn.innerHTML = "Salvar Alteração"; 
-  btn.disabled = false;
+  fecharAlterar();
+  fecharDetalhes();
   itemSelecionado = null;
+  atualizarTela();
+  enfileirarSync(opsSync, 'Alterando');
 }

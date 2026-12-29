@@ -110,11 +110,11 @@
         <div class="bg-white dark:bg-gray-900 border-l-4 border-purple-500 p-5 rounded-2xl shadow-md">
           <h3 class="font-extrabold text-black dark:text-white text-lg mb-4 border-b border-gray-100 dark:border-gray-800 pb-2">💰 SALDO ATUAL</h3>
           <div class="space-y-3 mb-5">
-            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">🥖 Pão:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoPao">0,00</span></span></div>
-            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">🐕 Ração:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoRacao">0,00</span></span></div>
-            <div class="flex justify-between items-center bg-gray-50 dark:bg-gray-800 p-3 rounded-xl border border-gray-100 dark:border-gray-700"><span class="font-bold text-gray-700 dark:text-gray-300">⛽ Gasolina:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoGasolina">0,00</span></span></div>
-            <button onclick="abrirModalSaldoOutros()" class="w-full flex justify-between items-center bg-gray-50 hover:bg-purple-50 dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 transition-colors cursor-pointer text-left">
-              <span class="font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">📦 Outros: <span class="text-xs text-purple-600 dark:text-purple-400">▸</span></span>
+            <button type="button" onclick="abrirModalSaldo('Pão')" class="w-full flex justify-between items-center bg-gray-50 hover:bg-purple-50 active:scale-[0.99] dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 transition-all cursor-pointer text-left"><span class="font-bold text-gray-700 dark:text-gray-300">🥖 Pão:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoPao">0,00</span></span></button>
+            <button type="button" onclick="abrirModalSaldo('Ração')" class="w-full flex justify-between items-center bg-gray-50 hover:bg-purple-50 active:scale-[0.99] dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 transition-all cursor-pointer text-left"><span class="font-bold text-gray-700 dark:text-gray-300">🐕 Ração:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoRacao">0,00</span></span></button>
+            <button type="button" onclick="abrirModalSaldo('Gasolina')" class="w-full flex justify-between items-center bg-gray-50 hover:bg-purple-50 active:scale-[0.99] dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 transition-all cursor-pointer text-left"><span class="font-bold text-gray-700 dark:text-gray-300">⛽ Gasolina:</span><span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoGasolina">0,00</span></span></button>
+            <button type="button" onclick="abrirModalSaldoOutros()" class="w-full flex justify-between items-center bg-gray-50 hover:bg-purple-50 active:scale-[0.99] dark:bg-gray-800 dark:hover:bg-purple-900/20 p-3 rounded-xl border border-gray-100 dark:border-gray-700 transition-all cursor-pointer text-left">
+              <span class="font-bold text-gray-700 dark:text-gray-300 flex items-center gap-1.5">📋 Ver todos: <span class="text-xs text-purple-600 dark:text-purple-400">▸</span></span>
               <span class="font-black text-gray-900 dark:text-white text-lg">R$ <span id="saldoOutros">0,00</span></span>
             </button>
           </div>
@@ -313,6 +313,19 @@
 
     </div>
 
+    <!-- BARRA FLUTUANTE DE SINCRONIZAÇÃO EM SEGUNDO PLANO -->
+    <div id="syncBanner" class="escondido absolute bottom-24 left-4 right-4 z-30 pointer-events-none">
+      <div class="bg-slate-900/95 dark:bg-gray-800/95 text-white rounded-2xl px-4 py-2.5 shadow-xl border border-white/10 backdrop-blur-md">
+        <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+          <span id="syncBannerTexto" class="flex items-center gap-1.5">☁️ Sincronizando...</span>
+          <span id="syncBannerPct" class="text-emerald-400 font-black">0%</span>
+        </div>
+        <div class="w-full bg-white/15 rounded-full h-1.5 overflow-hidden">
+          <div id="syncBannerBarra" class="bg-gradient-to-r from-emerald-400 to-green-500 h-1.5 rounded-full transition-all duration-200" style="width: 0%"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- MENU INFERIOR (BOTTOM NAV BAR) -->
     <div class="absolute bottom-0 w-full max-w-md bg-white dark:bg-gray-900 shadow-[0_-5px_20px_rgba(0,0,0,0.15)] rounded-t-3xl z-40 px-6 py-3 flex justify-between items-end pb-6">
       <button id="nav-btn-0" onclick="mudarAba(0)" class="flex flex-col items-center p-2 text-blue-600 dark:text-blue-400 transition-colors"><svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"></path></svg><span class="text-[10px] font-bold">Home</span></button>
@@ -336,7 +349,7 @@
     </div>
     
     <div id="modalSaldo" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end pb-0 z-50">
-      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-gray-800 dark:text-white">💰 Atualizar Saldo</h3><button onclick="fecharModalSaldo()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div class="space-y-4"><p class="font-bold text-gray-700 dark:text-gray-300">Qual item?</p><select id="saldoItem" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none"><option value="Pão">🥖 Pão</option><option value="Ração">🐕 Ração</option><option value="Gasolina">⛽ Gasolina</option></select><p class="font-bold text-gray-700 dark:text-gray-300">Novo Saldo (R$):</p><input type="number" step="0.01" id="saldoValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-xl font-bold"><button onclick="salvarNovoSaldo()" class="w-full bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-xl font-extrabold text-lg" id="btnSalvarSaldo">Salvar Saldo</button></div></div>
+      <div class="bg-white dark:bg-gray-900 w-full rounded-t-3xl p-6 shadow-2xl"><div class="flex justify-between items-center mb-6"><h3 class="font-black text-2xl text-gray-800 dark:text-white">💰 Atualizar Saldo</h3><button onclick="fecharModalSaldo()" class="text-gray-400 text-2xl font-bold">&times;</button></div><div class="space-y-4"><p class="font-bold text-gray-700 dark:text-gray-300">Qual item?</p><select id="saldoItem" onchange="atualizarPlaceholderSaldo()" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none"><option value="Pão">🥖 Pão</option><option value="Ração">🐕 Ração</option><option value="Gasolina">⛽ Gasolina</option></select><p class="font-bold text-gray-700 dark:text-gray-300">Novo Saldo (R$):</p><input type="number" step="0.01" id="saldoValor" class="w-full p-3 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none text-xl font-bold"><button onclick="salvarNovoSaldo()" class="w-full bg-purple-600 hover:bg-purple-700 text-white p-4 rounded-xl font-extrabold text-lg" id="btnSalvarSaldo">Salvar Saldo</button></div></div>
     </div>
 
     <!-- MODAL ADICIONAR NOVO SALDO (VAI PARA OUTROS) -->
@@ -364,17 +377,17 @@
       </div>
     </div>
 
-    <!-- MODAL LISTAGEM COMPLETA: SALDO OUTROS -->
+    <!-- MODAL LISTAGEM COMPLETA: TODOS OS SALDOS -->
     <div id="modalSaldoOutros" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end z-50">
-      <div class="bg-white dark:bg-gray-900 w-full h-[78%] rounded-t-3xl p-6 shadow-2xl flex flex-col">
+      <div class="bg-white dark:bg-gray-900 w-full h-[82%] rounded-t-3xl p-6 shadow-2xl flex flex-col">
         <div class="flex justify-between items-center mb-4 border-b border-gray-100 dark:border-gray-800 pb-3">
-          <h3 class="font-black text-xl text-gray-800 dark:text-white">📦 Outros Saldos</h3>
+          <h3 class="font-black text-xl text-gray-800 dark:text-white">📋 Todos os Saldos</h3>
           <button onclick="fecharModalSaldoOutros()" class="text-gray-400 text-2xl font-bold">&times;</button>
         </div>
         <div id="listaSaldoOutrosConteudo" class="flex-1 overflow-y-auto space-y-3 pr-1 custom-scrollbar"></div>
         <div class="pt-4 mt-3 border-t border-gray-100 dark:border-gray-800 space-y-3">
           <div class="flex justify-between items-center bg-purple-50 dark:bg-purple-900/20 px-4 py-2.5 rounded-xl border border-purple-100 dark:border-purple-800/50">
-            <span class="font-extrabold text-xs uppercase text-purple-700 dark:text-purple-300">Total Outros</span>
+            <span class="font-extrabold text-xs uppercase text-purple-700 dark:text-purple-300">Total Geral</span>
             <span class="font-black text-base text-purple-800 dark:text-purple-200">R$ <span id="saldoOutrosModalTotal">0,00</span></span>
           </div>
           <button onclick="fecharModalSaldoOutros(); abrirModalAddSaldo();" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl shadow-md text-sm">+ Adicionar Novo Item</button>
