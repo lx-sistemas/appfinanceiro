@@ -20,6 +20,22 @@ const ptrText = document.getElementById('ptrText');
 let ultimaRolagemY = 0;
 let topBarOculta = false;
 
+let rendaAlineMes = 0, rendaLeoMes = 0, tetoAlineMes = 0, tetoLeoMes = 0, gastosAlineMes = 0, gastosLeoMes = 0;
+let saldosFixosDict = { 'Pão': 0, 'Ração': 0, 'Gasolina': 0 };
+let saldosOutrosDict = {};
+let saldoOutroSelecionado = null;
+let emojiSaldoSelecionado = '💵';
+const emojisSaldoOpcoes = ['💵', '🛒', '💊', '🍔', '🏠', '🔧', '👕', '🎁', '📱', '📌'];
+
+const STORAGE_FILA_KEY = 'financas_fila_sync_v1';
+let filaSync = [];
+let syncEmAndamento = false;
+let syncTotalLote = 0;
+let syncConcluidosLote = 0;
+let syncHideTimer = null;
+
+const inputClass = "w-full p-3.5 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none";
+
 // ================= PWA: INSTALAR APP =================
 let deferredPrompt = null;
 
@@ -199,10 +215,6 @@ swipeArea.addEventListener('scroll', () => {
    ultimaRolagemY = atualRolagemY; 
 }, {passive: true});
 
-verificarAppInstalado();
-verificarTemaSalvo();
-iniciarAppComFila();
-
 // ================= TEMA E DADOS =================
 function toggleDarkMode() {
   document.documentElement.classList.toggle('dark');
@@ -253,13 +265,6 @@ function getTop5HTML(resumoDict) {
   if (items.length === 0) html += `<li class="text-gray-400 italic">Nenhum lançamento</li>`;
   return html;
 }
-
-let rendaAlineMes = 0, rendaLeoMes = 0, tetoAlineMes = 0, tetoLeoMes = 0, gastosAlineMes = 0, gastosLeoMes = 0;
-let saldosFixosDict = { 'Pão': 0, 'Ração': 0, 'Gasolina': 0 };
-let saldosOutrosDict = {};
-let saldoOutroSelecionado = null;
-let emojiSaldoSelecionado = '💵';
-const emojisSaldoOpcoes = ['💵', '🛒', '💊', '🍔', '🏠', '🔧', '👕', '🎁', '📱', '📌'];
 
 function atualizarTela() {
   document.getElementById('mesAtual').innerText = meses[mesAtualIndex];
@@ -362,7 +367,7 @@ function atualizarTela() {
         if (conta.tipo === 'cartao') {
           if (conta.descricao.includes('Nubank')) cartaoNubank += Number(conta.valorOriginal);
           else if (conta.descricao.includes('Itaú')) cartaoItau += Number(conta.valorOriginal);
-          else if (conta.descricao.includes('Mercado Livre')) cartaoMercado += Number(conta.valorOriginal);
+          else if (conta.descricao.includes('Mercado Livre') || conta.descricao.includes('Mercado Pago')) cartaoMercado += Number(conta.valorOriginal);
           cartaoTotal += Number(conta.valorOriginal);
         }
         extratoItens.push({ idx: index, conta: conta, isRenda: false });
@@ -520,12 +525,6 @@ function renderizarGraficos() {
 }
 
 // ================= COMUNICAÇÃO COM PLANILHA (FILA RÁPIDA & PERSISTENTE) =================
-const STORAGE_FILA_KEY = 'financas_fila_sync_v1';
-let filaSync = [];
-let syncEmAndamento = false;
-let syncTotalLote = 0;
-let syncConcluidosLote = 0;
-let syncHideTimer = null;
 
 function carregarFilaLocal() {
   try {
@@ -558,6 +557,8 @@ window.addEventListener('online', () => {
 });
 
 async function iniciarAppComFila() {
+  document.getElementById('mesAtual').innerText = meses[mesAtualIndex];
+  document.getElementById('anoAtual').innerText = anoAtual;
   carregarFilaLocal();
   if (filaSync.length > 0) {
     syncTotalLote = filaSync.length;
@@ -799,7 +800,7 @@ function preencherSubItensResumo() {
 
       if (ehFuturo && (tipo === 'todos' ? !ignorar.includes(c.tipo) : c.tipo === tipo)) {
           let descBase = c.descricao.replace(/\s\(\d+\/\d+\)$/, '').replace(/\s\(Fixo.*\)/, ''); 
-          if (tipo === 'cartao') { if (descBase.includes('Nubank')) descricoes.add('Nubank'); else if (descBase.includes('Itaú')) descricoes.add('Itaú'); else if (descBase.includes('Mercado Livre')) descricoes.add('Mercado Livre'); else descricoes.add(descBase); } else { descricoes.add(descBase); }
+          if (tipo === 'cartao') { if (descBase.includes('Nubank')) descricoes.add('Nubank'); else if (descBase.includes('Itaú')) descricoes.add('Itaú'); else if (descBase.includes('Mercado Pago')) descricoes.add('Mercado Pago'); else if (descBase.includes('Mercado Livre')) descricoes.add('Mercado Livre'); else descricoes.add(descBase); } else { descricoes.add(descBase); }
       }
   });
   Array.from(descricoes).sort().forEach(d => { let selected = (d === valorAtual) ? 'selected' : ''; subSelect.innerHTML += `<option value="${d}" ${selected}>${d}</option>`; });
@@ -1097,7 +1098,7 @@ async function salvarPoupanca() {
 }
 
 // ================= ADICIONAR NOVA CONTA =================
-const inputClass = "w-full p-3.5 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none";
+
 function abrirModal() { tempConta = { tipo: '', descricao: '', valorOriginal: 0, divisao: 'ambos', periodo: '', parcelas: 1, isFixa: false }; document.getElementById('modalAdd').classList.remove('escondido'); renderPasso1(); }
 function fecharModal() { document.getElementById('modalAdd').classList.add('escondido'); }
 function renderPasso1() { document.getElementById('modalConteudo').innerHTML = `<p class="font-bold text-gray-700 dark:text-gray-300 mb-3">Qual a categoria?</p><button onclick="escolherTipo('moradia')" class="w-full p-4 border dark:border-gray-700 rounded-xl text-left font-bold text-gray-700 dark:text-white mb-3">🏠 Moradia (Meio a meio)</button><button onclick="escolherTipo('cartao')" class="w-full p-4 border dark:border-gray-700 rounded-xl text-left font-bold text-gray-700 dark:text-white mb-3">💳 Cartões</button><button onclick="escolherTipo('outros')" class="w-full p-4 border dark:border-gray-700 rounded-xl text-left font-bold text-gray-700 dark:text-white">📝 Outras Contas</button>`; }
@@ -1106,7 +1107,7 @@ function escolherTipo(tipo) { tempConta.tipo = tipo; if(tipo === 'moradia') temp
 function renderPasso2() {
   let html = '';
   if(tempConta.tipo==='moradia') { html += `<p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Qual despesa?</p><select id="inputDescSelect" onchange="const t=document.getElementById('inputDescText'); if(this.value==='Outra')t.classList.remove('escondido'); else t.classList.add('escondido');" class="${inputClass} mb-4"><option>Casa 1</option><option>Água</option><option>Energia</option><option>Internet</option><option value="Outra">Outra ?</option></select><input type="text" id="inputDescText" placeholder="Nome da conta..." class="escondido ${inputClass} mb-4">`; }
-  else if(tempConta.tipo==='cartao') { html += `<p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Qual Cartão?</p><select id="inputCartaoSelect" class="${inputClass} mb-4"><option>Itaú</option></select><p class="font-bold text-gray-700 dark:text-gray-300 mb-2">O que foi comprado?</p><input type="text" id="inputDescText" placeholder="Ex: Máquina" class="${inputClass} mb-4"><p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Quem vai pagar?</p><select id="inputDivisao" class="${inputClass} mb-4"><option value="ambos">Os dois</option><option value="leo">Só Léo</option><option value="aline">Só Aline</option></select>`; }
+  else if(tempConta.tipo==='cartao') { html += `<p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Qual Cartão?</p><select id="inputCartaoSelect" class="${inputClass} mb-4"><option value="Itaú" selected>Itaú</option><option value="Nubank">Nubank</option><option value="Mercado Pago">Mercado Pago</option></select><p class="font-bold text-gray-700 dark:text-gray-300 mb-2">O que foi comprado?</p><input type="text" id="inputDescText" placeholder="Ex: Máquina" class="${inputClass} mb-4"><p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Quem vai pagar?</p><select id="inputDivisao" class="${inputClass} mb-4"><option value="ambos">Os dois</option><option value="leo">Só Léo</option><option value="aline">Só Aline</option></select>`; }
   else { html += `<p class="font-bold text-gray-700 dark:text-gray-300 mb-2">Nome da conta:</p><input type="text" id="inputDescText" placeholder="Ex: Açougue..." class="${inputClass} mb-4"><p class="font-bold text-gray-700 dark:text-gray-300 mb-2">De quem é a conta?</p><select id="inputDivisao" class="${inputClass} mb-4"><option value="ambos">Dos dois</option><option value="leo">Só Léo</option><option value="aline">Só Aline</option></select>`; }
   
   html += `
@@ -1165,7 +1166,23 @@ async function salvarContaFinal() {
 function verDetalhes(p) {
   let t = '';
   if (p === 'poupanca') { t = 'Detalhes: POUPANÇA'; contasFiltradasNoModal = contas.filter(c => c.tipo === 'poupanca' && (Number(c.ano) < anoAtual || (Number(c.ano) === anoAtual && Number(c.mes) <= mesAtualIndex))); } 
-  else if (p === 'cartoes') { t = 'Detalhes: CARTÕES'; contasFiltradasNoModal = contas.filter(c => Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual && c.tipo === 'cartao'); } 
+  else if (p === 'cartoes') {
+     t = 'Detalhes: CARTÕES';
+     let dataAtualView = anoAtual * 12 + mesAtualIndex;
+     contasFiltradasNoModal = contas.filter(c => {
+         if (c.tipo !== 'cartao') return false;
+         let isFixa = c.descricao.includes('(Fixo');
+         if (isFixa) {
+             let dataCriacao = Number(c.ano) * 12 + Number(c.mes);
+             let dataFim = 999999;
+             let matchFim = c.descricao.match(/\(Fixo até (\d{2})\/(\d{4})\)/);
+             if (matchFim) dataFim = parseInt(matchFim[2]) * 12 + (parseInt(matchFim[1]) - 1);
+             return (dataAtualView >= dataCriacao && dataAtualView <= dataFim);
+         } else {
+             return (Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual);
+         }
+     });
+  } 
   else { t = p === 'vale' ? 'Detalhes: VALE' : 'Detalhes: PAGAMENTO'; 
      let dataAtualView = anoAtual * 12 + mesAtualIndex;
      contasFiltradasNoModal = contas.filter(c => {
@@ -1189,13 +1206,18 @@ function renderizarListaDetalhes(p) {
   let h = '';
   if (contasFiltradasNoModal.length === 0) { document.getElementById('detalhesConteudo').innerHTML = '<p class="text-center mt-5 text-gray-500">Vazio.</p>'; return; } 
   if (p === 'cartoes') {
-    ['Nubank', 'Itaú', 'Mercado Livre'].forEach(b => {
-      let cb = contasFiltradasNoModal.filter(c => c.descricao.includes(b)); if (cb.length === 0) return;
-      let cor = b === 'Nubank' ? 'text-purple-500' : b === 'Itaú' ? 'text-orange-500' : 'text-blue-500';
+    const bancosConfig = [
+      { nome: 'Nubank', match: c => c.descricao.includes('Nubank'), cor: 'text-purple-500', totalBox: 'bg-purple-50 dark:bg-purple-900/25 border-purple-200 dark:border-purple-800/60 text-purple-700 dark:text-purple-300' },
+      { nome: 'Itaú', match: c => c.descricao.includes('Itaú'), cor: 'text-orange-500', totalBox: 'bg-orange-50 dark:bg-orange-900/25 border-orange-200 dark:border-orange-800/60 text-orange-700 dark:text-orange-300' },
+      { nome: 'Mercado Pago', match: c => c.descricao.includes('Mercado Pago') || c.descricao.includes('Mercado Livre'), cor: 'text-blue-500', totalBox: 'bg-blue-50 dark:bg-blue-900/25 border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-300' }
+    ];
+    bancosConfig.forEach(banco => {
+      let cb = contasFiltradasNoModal.filter(banco.match); if (cb.length === 0) return;
+      let b = banco.nome;
       [{ id: 'ambos', t: `${b} Ambos` }, { id: 'aline', t: `${b} só Aline` }, { id: 'leo', t: `${b} só Léo` }].forEach(div => {
         let cd = cb.filter(c => c.divisao === div.id); if (cd.length === 0) return;
         let total = cd.reduce((acc, c) => acc + Number(c.valorOriginal), 0);
-        h += `<h4 class="font-bold ${cor} mt-5 mb-2">${div.t}: R$ ${total.toFixed(2).replace('.', ',')}</h4>`;
+        h += `<h4 class="font-bold ${banco.cor} mt-5 mb-2">${div.t}: R$ ${total.toFixed(2).replace('.', ',')}</h4>`;
         cd.forEach(c => { 
             let ix = contas.indexOf(c); 
             let descCompleta = c.descricao;
@@ -1206,6 +1228,8 @@ function renderizarListaDetalhes(p) {
             h += `<div onclick="abrirAcaoItem(${ix})" class="mb-2 p-2 -mx-2 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60"><div class="flex justify-between items-center gap-2"><p class="text-sm dark:text-gray-200">${descCompleta} ${badge}</p><p class="text-sm font-bold dark:text-gray-200 whitespace-nowrap">R$ ${Number(c.valorOriginal).toFixed(2).replace('.', ',')}</p></div>${splitHTML}</div>`; 
         });
       });
+      let totalBanco = cb.reduce((acc, c) => acc + (Number(c.valorOriginal) || 0), 0);
+      h += `<div class="flex justify-between items-center ${banco.totalBox} px-4 py-2.5 rounded-xl mt-2 mb-4 border"><span class="font-extrabold text-xs uppercase">Total ${b}</span><span class="font-black text-sm">R$ ${totalBanco.toFixed(2).replace('.', ',')}</span></div>`;
     });
   } else {
     const divisoesConfig = [
@@ -1437,3 +1461,8 @@ async function salvarAlteracao() {
   atualizarTela();
   enfileirarSync(opsSync, 'Alterando');
 }
+
+// ================= INICIALIZAÇÃO DO APP =================
+verificarAppInstalado();
+verificarTemaSalvo();
+iniciarAppComFila();
