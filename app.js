@@ -7,6 +7,8 @@ let anoAtual = dataHoje.getFullYear();
 const meses = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
 let tempConta = {}, itemSelecionado = null;
 let contasFiltradasNoModal = [];
+let ultimoDetalheAberto = null;
+const TIPOS_DESPESA = ['moradia', 'cartao', 'outros'];
 let chartAlineInst = null, chartLeoInst = null;
 
 let abaAtual = 0;
@@ -28,11 +30,15 @@ let emojiSaldoSelecionado = '💵';
 const emojisSaldoOpcoes = ['💵', '🛒', '💊', '🍔', '🏠', '🔧', '👕', '🎁', '📱', '📌'];
 
 const STORAGE_FILA_KEY = 'financas_fila_sync_v1';
+const STORAGE_CONTAS_KEY = 'financas_cache_contas_v1';
 let filaSync = [];
 let syncEmAndamento = false;
 let syncTotalLote = 0;
 let syncConcluidosLote = 0;
 let syncHideTimer = null;
+let dadosCarregados = false;
+let buscaEmAndamento = false;
+let ultimaSyncLeitura = 0;
 
 const inputClass = "w-full p-3.5 border rounded-xl bg-gray-50 dark:bg-gray-800 dark:text-white dark:border-gray-700 outline-none";
 
@@ -163,9 +169,15 @@ swipeArea.addEventListener('touchend', async e => {
        ptrIndicator.style.opacity = "1";
        ptrText.innerText = "Atualizando...";
        ptrIcon.classList.add('animate-spin');
-       await buscarDadosDaPlanilha();
+       if (filaSync.length > 0 || syncEmAndamento) {
+           ptrText.innerText = "Sincronizando fila...";
+           if (!syncEmAndamento) processarFilaSync();
+           if (contas.length === 0) await buscarDadosDaPlanilha({ forcarMesmoComFila: true, silencioso: true });
+       } else {
+           const ok = await buscarDadosDaPlanilha({ silencioso: true });
+           ptrText.innerText = ok ? "Atualizado!" : "Sem conexão";
+       }
        ptrIcon.classList.remove('animate-spin');
-       ptrText.innerText = "Atualizado!";
        setTimeout(() => {
            ptrIndicator.style.height = "0px";
            ptrIndicator.style.opacity = "0";
@@ -236,16 +248,79 @@ function atualizarIconeTema(isDark) {
     : `<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg>`;
 }
 
-async function buscarDadosDaPlanilha() {
-  if (filaSync.length > 0 || syncEmAndamento) {
-    atualizarBannerSync();
-    return;
-  }
+function carregarCacheContas() {
   try {
-    const resposta = await fetch(URL_PLANILHA);
-    contas = await resposta.json();
-    atualizarTela();
-  } catch (erro) { console.error("Erro:", erro); }
+    const salvo = localStorage.getItem(STORAGE_CONTAS_KEY);
+    if (salvo) {
+      const parsed = JSON.parse(salvo);
+      if (Array.isArray(parsed)) {
+        contas = parsed;
+        dadosCarregados = true;
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+function salvarCacheContas() {
+  if (!dadosCarregados) return;
+  try {
+    localStorage.setItem(STORAGE_CONTAS_KEY, JSON.stringify(contas));
+  } catch (e) {}
+}
+
+async function buscarDadosDaPlanilha(opcoes = {}) {
+  const { forcarMesmoComFila = false, silencioso = false } = opcoes;
+
+  if (!forcarMesmoComFila && (filaSync.length > 0 || syncEmAndamento)) {
+    atualizarBannerSync();
+    return false;
+  }
+  if (buscaEmAndamento) return false;
+  buscaEmAndamento = true;
+
+  if (!silencioso && !dadosCarregados && filaSync.length === 0) {
+    atualizarBannerSync('loading', '☁️ Carregando seus dados...');
+  }
+
+  let sucesso = false;
+  const separador = URL_PLANILHA.includes('?') ? '&' : '?';
+
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    try {
+      const resposta = await fetch(`${URL_PLANILHA}${separador}t=${Date.now()}`);
+      if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+      const dadosPlanilha = await resposta.json();
+      if (Array.isArray(dadosPlanilha)) {
+        // Não sobrescreve alterações locais pendentes se já temos dados na tela
+        if (filaSync.length === 0 || contas.length === 0) {
+          contas = dadosPlanilha;
+          dadosCarregados = true;
+          salvarCacheContas();
+          atualizarTela();
+        }
+        ultimaSyncLeitura = Date.now();
+        sucesso = true;
+        break;
+      }
+    } catch (erro) {
+      console.error("Erro ao buscar planilha (tentativa " + (tentativa + 1) + "):", erro);
+      if (tentativa < 2) {
+        await new Promise(r => setTimeout(r, 600 * (tentativa + 1)));
+      }
+    }
+  }
+
+  buscaEmAndamento = false;
+  if (filaSync.length === 0 && !syncEmAndamento) {
+    if (!silencioso && !sucesso && !dadosCarregados) {
+      atualizarBannerSync('retry', '⚠️ Sem conexão — puxe para atualizar');
+    } else if (!silencioso) {
+      atualizarBannerSync('hide');
+    }
+  }
+  return sucesso;
 }
 
 function mudarMes(direcao) {
@@ -266,7 +341,160 @@ function getTop5HTML(resumoDict) {
   return html;
 }
 
+function ehDespesa(conta) {
+  return Boolean(conta && TIPOS_DESPESA.includes(conta.tipo));
+}
+
+function isContaAtivaNoMes(conta, mesIdx, ano) {
+  if (!conta) return false;
+  let isFixa = String(conta.descricao || '').includes('(Fixo');
+  if (isFixa) {
+    let dataAtualView = ano * 12 + mesIdx;
+    let dataCriacao = Number(conta.ano) * 12 + Number(conta.mes);
+    let dataFim = 999999;
+    let matchFim = String(conta.descricao).match(/\(Fixo até (\d{2})\/(\d{4})\)/);
+    if (matchFim) dataFim = parseInt(matchFim[2]) * 12 + (parseInt(matchFim[1]) - 1);
+    return (dataAtualView >= dataCriacao && dataAtualView <= dataFim);
+  }
+  return (Number(conta.mes) === mesIdx && Number(conta.ano) === ano);
+}
+
+function getChavePago(conta) {
+  return 'PAGO|' + [
+    conta.tipo || '',
+    conta.periodo || '',
+    conta.divisao || '',
+    String(conta.descricao || '').trim(),
+    (Number(conta.valorOriginal) || 0).toFixed(2)
+  ].join('|');
+}
+
+function getSetPagosDoMes(mesIdx, ano) {
+  let set = new Set();
+  contas.forEach(c => {
+    if (c.tipo === 'pago' && Number(c.mes) === mesIdx && Number(c.ano) === ano && c.descricao) {
+      set.add(String(c.descricao));
+    }
+  });
+  return set;
+}
+
+function isContaPagaNoMes(conta, setPagos) {
+  if (!ehDespesa(conta)) return false;
+  return setPagos.has(getChavePago(conta));
+}
+
+function atualizarBotaoPagoPeriodo(btnId, totalContas, qtdPagas) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  if (totalContas > 0 && qtdPagas >= totalContas) {
+    btn.innerText = '✅ PAGO';
+    btn.className = 'px-5 bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/40 dark:hover:bg-emerald-900/60 active:scale-95 text-emerald-800 dark:text-emerald-300 border-2 border-emerald-500 font-extrabold py-2.5 rounded-xl transition-all text-sm shadow-sm whitespace-nowrap';
+  } else {
+    btn.innerText = '✓ PAGO';
+    btn.className = 'px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold py-2.5 rounded-xl transition-all text-sm shadow-sm whitespace-nowrap';
+  }
+}
+
+function marcarPeriodoComoPago(periodo) {
+  const nomePeriodo = periodo === 'vale' ? 'VALE (Dia 15)' : 'PAGAMENTO (Dia 30)';
+  const setPagos = getSetPagosDoMes(mesAtualIndex, anoAtual);
+  const contasDoPeriodo = contas.filter(c => ehDespesa(c) && c.periodo === periodo && isContaAtivaNoMes(c, mesAtualIndex, anoAtual));
+
+  if (contasDoPeriodo.length === 0) {
+    alert(`Nenhuma conta encontrada em ${nomePeriodo} neste mês.`);
+    return;
+  }
+
+  const pendentes = contasDoPeriodo.filter(c => !setPagos.has(getChavePago(c)));
+
+  if (pendentes.length > 0) {
+    if (!confirm(`Marcar todas as ${pendentes.length} conta(s) pendente(s) do ${nomePeriodo} como PAGAS?`)) return;
+
+    const chavesAdicionadas = new Set();
+    const novosRegistros = [];
+    pendentes.forEach(c => {
+      const chave = getChavePago(c);
+      if (chavesAdicionadas.has(chave) || setPagos.has(chave)) return;
+      chavesAdicionadas.add(chave);
+      novosRegistros.push({
+        tipo: 'pago',
+        descricao: chave,
+        divisao: 'nenhuma',
+        periodo: 'pago',
+        mes: mesAtualIndex,
+        ano: anoAtual,
+        valorOriginal: 1,
+        valorAline: 0,
+        valorLeo: 0
+      });
+    });
+
+    if (novosRegistros.length > 0) {
+      contas.push(...novosRegistros);
+      atualizarTela();
+      enfileirarSync(novosRegistros, 'Marcando pago');
+    }
+  } else {
+    if (!confirm(`Todas as contas do ${nomePeriodo} já estão marcadas como PAGAS.\n\nDeseja DESMARCAR todas como pagas?`)) return;
+
+    const chavesDoPeriodo = new Set(contasDoPeriodo.map(c => getChavePago(c)));
+    const removidos = contas.filter(c => c.tipo === 'pago' && Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual && chavesDoPeriodo.has(String(c.descricao)));
+    contas = contas.filter(c => !(c.tipo === 'pago' && Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual && chavesDoPeriodo.has(String(c.descricao))));
+
+    atualizarTela();
+    if (removidos.length > 0) {
+      enfileirarSync(removidos.map(r => ({ acao: 'excluir', descricao: r.descricao, mes: r.mes, ano: r.ano, modo: 'apenas_este' })), 'Desmarcando pago');
+    }
+  }
+}
+
+function alternarPagoItemSelecionado() {
+  if (itemSelecionado === null || !contas[itemSelecionado]) return;
+  const conta = contas[itemSelecionado];
+  if (!ehDespesa(conta)) return;
+
+  const chave = getChavePago(conta);
+  const setPagos = getSetPagosDoMes(mesAtualIndex, anoAtual);
+  const jaEstaPaga = setPagos.has(chave);
+
+  let opsSync = [];
+  if (jaEstaPaga) {
+    const removidos = contas.filter(c => c.tipo === 'pago' && Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual && String(c.descricao) === chave);
+    contas = contas.filter(c => !(c.tipo === 'pago' && Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual && String(c.descricao) === chave));
+    opsSync = removidos.map(r => ({ acao: 'excluir', descricao: r.descricao, mes: r.mes, ano: r.ano, modo: 'apenas_este' }));
+  } else {
+    const novoPago = {
+      tipo: 'pago',
+      descricao: chave,
+      divisao: 'nenhuma',
+      periodo: 'pago',
+      mes: mesAtualIndex,
+      ano: anoAtual,
+      valorOriginal: 1,
+      valorAline: 0,
+      valorLeo: 0
+    };
+    contas.push(novoPago);
+    opsSync = [novoPago];
+  }
+
+  fecharAcaoItem();
+  itemSelecionado = null;
+  atualizarTela();
+
+  const modalDet = document.getElementById('modalDetalhes');
+  if (modalDet && !modalDet.classList.contains('escondido') && ultimoDetalheAberto) {
+    renderizarListaDetalhes(ultimoDetalheAberto);
+  }
+
+  if (opsSync.length > 0) {
+    enfileirarSync(opsSync, jaEstaPaga ? 'Desmarcando pago' : 'Marcando pago');
+  }
+}
+
 function atualizarTela() {
+  if (dadosCarregados) salvarCacheContas();
   document.getElementById('mesAtual').innerText = meses[mesAtualIndex];
   document.getElementById('anoAtual').innerText = anoAtual;
 
@@ -278,8 +506,11 @@ function atualizarTela() {
   document.getElementById('tetoAline').value = '';
   document.getElementById('tetoLeo').value = '';
 
+  let setPagosMes = getSetPagosDoMes(mesAtualIndex, anoAtual);
   let valeAline = 0, valeLeo = 0, valeTotal = 0;
+  let valePagoAline = 0, valePagoLeo = 0, valeQtdContas = 0, valeQtdPagas = 0;
   let pagAline = 0, pagLeo = 0, pagTotal = 0;
+  let pagPagoAline = 0, pagPagoLeo = 0, pagQtdContas = 0, pagQtdPagas = 0;
   let rendaValeAlineVal = 0, rendaValeLeoVal = 0, rendaPagAlineVal = 0, rendaPagLeoVal = 0;
   let rendaExtraAlineVal = 0, rendaExtraLeoVal = 0;
   let cartaoNubank = 0, cartaoItau = 0, cartaoMercado = 0, cartaoTotal = 0;
@@ -325,6 +556,9 @@ function atualizarTela() {
       }
       if (conta.periodo && conta.periodo !== 'ambos') ultimaDataSaldo = conta.periodo; 
     }
+    else if (conta.tipo === 'pago') {
+      return;
+    }
     else if (conta.tipo === 'poupanca') {
       if (Number(conta.ano) < anoAtual || (Number(conta.ano) === anoAtual && Number(conta.mes) <= mesAtualIndex)) {
         poupAline += Number(conta.valorAline); poupLeo += Number(conta.valorLeo); poupTotal += Number(conta.valorOriginal);
@@ -354,12 +588,26 @@ function atualizarTela() {
         gastosAlineMes += valA;
         gastosLeoMes += valL;
 
+        let contaEstaPaga = isContaPagaNoMes(conta, setPagosMes);
+
         if (conta.periodo === 'vale') {
           valeAline += valA; valeLeo += valL; valeTotal += Number(conta.valorOriginal);
+          valeQtdContas++;
+          if (contaEstaPaga) {
+            valePagoAline += valA;
+            valePagoLeo += valL;
+            valeQtdPagas++;
+          }
           if(valA > 0) dictValeAline[label] = (dictValeAline[label] || 0) + valA;
           if(valL > 0) dictValeLeo[label] = (dictValeLeo[label] || 0) + valL;
         } else if (conta.periodo === 'pagamento') {
           pagAline += valA; pagLeo += valL; pagTotal += Number(conta.valorOriginal);
+          pagQtdContas++;
+          if (contaEstaPaga) {
+            pagPagoAline += valA;
+            pagPagoLeo += valL;
+            pagQtdPagas++;
+          }
           if(valA > 0) dictPagAline[label] = (dictPagAline[label] || 0) + valA;
           if(valL > 0) dictPagLeo[label] = (dictPagLeo[label] || 0) + valL;
         }
@@ -420,37 +668,49 @@ function atualizarTela() {
   document.getElementById('pagLeo').innerText = pagLeo.toFixed(2).replace('.', ',');
   document.getElementById('pagTotal').innerText = pagTotal.toFixed(2).replace('.', ',');
 
-  // Resumo Entrada / Gasto / Livre por período (Vale e Pagamento)
+  // Resumo Entrada / Gasto (a pagar) / Livre / Já Pago por período (Vale e Pagamento)
+  let valeRestanteAline = Math.max(0, valeAline - valePagoAline);
+  let valeRestanteLeo = Math.max(0, valeLeo - valePagoLeo);
   let valeLivreAline = rendaValeAlineVal - valeAline;
   let valeLivreLeo = rendaValeLeoVal - valeLeo;
+
   let pagEntAlineTotal = rendaPagAlineVal + rendaExtraAlineVal;
   let pagEntLeoTotal = rendaPagLeoVal + rendaExtraLeoVal;
+  let pagRestanteAline = Math.max(0, pagAline - pagPagoAline);
+  let pagRestanteLeo = Math.max(0, pagLeo - pagPagoLeo);
   let pagLivreAline = pagEntAlineTotal - pagAline;
   let pagLivreLeo = pagEntLeoTotal - pagLeo;
 
   document.getElementById('valeEntradaAline').innerText = rendaValeAlineVal.toFixed(2).replace('.', ',');
-  document.getElementById('valeGastoAline').innerText = valeAline.toFixed(2).replace('.', ',');
+  document.getElementById('valeGastoAline').innerText = valeRestanteAline.toFixed(2).replace('.', ',');
   document.getElementById('valeLivreAline').innerText = valeLivreAline.toFixed(2).replace('.', ',');
+  document.getElementById('valeJaPagoAline').innerText = valePagoAline.toFixed(2).replace('.', ',');
   document.getElementById('valeLabelLivreAline').className = valeLivreAline < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
   document.getElementById('valeLivreAlineContainer').className = valeLivreAline < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
 
   document.getElementById('valeEntradaLeo').innerText = rendaValeLeoVal.toFixed(2).replace('.', ',');
-  document.getElementById('valeGastoLeo').innerText = valeLeo.toFixed(2).replace('.', ',');
+  document.getElementById('valeGastoLeo').innerText = valeRestanteLeo.toFixed(2).replace('.', ',');
   document.getElementById('valeLivreLeo').innerText = valeLivreLeo.toFixed(2).replace('.', ',');
+  document.getElementById('valeJaPagoLeo').innerText = valePagoLeo.toFixed(2).replace('.', ',');
   document.getElementById('valeLabelLivreLeo').className = valeLivreLeo < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
   document.getElementById('valeLivreLeoContainer').className = valeLivreLeo < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
 
   document.getElementById('pagEntradaAline').innerText = pagEntAlineTotal.toFixed(2).replace('.', ',');
-  document.getElementById('pagGastoAline').innerText = pagAline.toFixed(2).replace('.', ',');
+  document.getElementById('pagGastoAline').innerText = pagRestanteAline.toFixed(2).replace('.', ',');
   document.getElementById('pagLivreAline').innerText = pagLivreAline.toFixed(2).replace('.', ',');
+  document.getElementById('pagJaPagoAline').innerText = pagPagoAline.toFixed(2).replace('.', ',');
   document.getElementById('pagLabelLivreAline').className = pagLivreAline < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
   document.getElementById('pagLivreAlineContainer').className = pagLivreAline < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
 
   document.getElementById('pagEntradaLeo').innerText = pagEntLeoTotal.toFixed(2).replace('.', ',');
-  document.getElementById('pagGastoLeo').innerText = pagLeo.toFixed(2).replace('.', ',');
+  document.getElementById('pagGastoLeo').innerText = pagRestanteLeo.toFixed(2).replace('.', ',');
   document.getElementById('pagLivreLeo').innerText = pagLivreLeo.toFixed(2).replace('.', ',');
+  document.getElementById('pagJaPagoLeo').innerText = pagPagoLeo.toFixed(2).replace('.', ',');
   document.getElementById('pagLabelLivreLeo').className = pagLivreLeo < 0 ? 'text-[9px] text-red-500 font-bold uppercase' : 'text-[9px] text-emerald-500 font-bold uppercase';
   document.getElementById('pagLivreLeoContainer').className = pagLivreLeo < 0 ? 'text-red-500 font-black text-[11px] whitespace-nowrap' : 'text-emerald-500 font-black text-[11px] whitespace-nowrap';
+
+  atualizarBotaoPagoPeriodo('btnPagoVale', valeQtdContas, valeQtdPagas);
+  atualizarBotaoPagoPeriodo('btnPagoPag', pagQtdContas, pagQtdPagas);
   document.getElementById('cartaoNubank').innerText = cartaoNubank.toFixed(2).replace('.', ',');
   document.getElementById('cartaoItau').innerText = cartaoItau.toFixed(2).replace('.', ',');
   document.getElementById('cartaoMercado').innerText = cartaoMercado.toFixed(2).replace('.', ',');
@@ -467,19 +727,29 @@ function atualizarTela() {
         let badgeFixa = item.conta.descricao.includes('(Fixo') ? '<span class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">🔄 FIXA</span>' : '';
         let labelExibicao = item.conta.descricao.replace(/\s\(Fixo.*\)/, '');
 
+        let estaPago = !item.isRenda && isContaPagaNoMes(item.conta, setPagosMes);
         if (item.isRenda) { iconeTransacao = '💵'; corValor = "text-emerald-500"; sinal = "+"; descPeriodo = "Renda Extra"; }
         
+        let classeCardExtrato = estaPago
+          ? 'bg-white dark:bg-gray-800 p-3 rounded-xl shadow-sm border-2 border-emerald-500 flex items-center justify-between cursor-pointer mb-3 transition-colors'
+          : 'bg-white dark:bg-gray-800 p-3 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between cursor-pointer mb-3 transition-colors';
+        
+        let seloPagoExtrato = estaPago
+          ? '<div class="mt-1 flex justify-end"><span class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border border-emerald-600 bg-emerald-100 text-emerald-800 dark:bg-emerald-200 dark:border-emerald-500 dark:text-emerald-900">PAGO</span></div>'
+          : '';
+
         transacoesHTML += `
-          <div onclick="abrirAcaoItem(${item.idx})" class="bg-white dark:bg-gray-800 p-3 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700 flex items-center justify-between cursor-pointer mb-3">
-            <div class="flex items-center gap-3">
-              <div class="text-2xl">${iconeTransacao}</div>
-              <div>
-                <p class="font-bold text-gray-800 dark:text-gray-200 text-sm">${labelExibicao} ${badgeFixa}</p>
+          <div onclick="abrirAcaoItem(${item.idx})" class="${classeCardExtrato}">
+            <div class="flex items-center gap-3 min-w-0 pr-2">
+              <div class="text-2xl flex-shrink-0">${iconeTransacao}</div>
+              <div class="min-w-0">
+                <p class="font-bold text-gray-800 dark:text-gray-200 text-sm break-words">${labelExibicao} ${badgeFixa}</p>
                 <p class="text-[10px] text-gray-500 uppercase">${item.conta.divisao} • ${descPeriodo}</p>
               </div>
             </div>
-            <div class="text-right">
-               <p class="font-bold ${corValor} text-sm">${sinal} R$ ${Number(item.conta.valorOriginal).toFixed(2).replace('.',',')}</p>
+            <div class="text-right flex-shrink-0">
+               <p class="font-bold ${corValor} text-sm whitespace-nowrap">${sinal} R$ ${Number(item.conta.valorOriginal).toFixed(2).replace('.',',')}</p>
+               ${seloPagoExtrato}
             </div>
           </div>`;
      });
@@ -550,22 +820,58 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
+function sincronizarAoVoltarProApp() {
+  if (filaSync.length > 0) {
+    if (!syncEmAndamento) processarFilaSync();
+    if (contas.length === 0) buscarDadosDaPlanilha({ forcarMesmoComFila: true, silencioso: false });
+    return;
+  }
+  const agora = Date.now();
+  if (agora - ultimaSyncLeitura > 8000) {
+    buscarDadosDaPlanilha({ silencioso: dadosCarregados });
+  }
+}
+
 window.addEventListener('online', () => {
-  if (filaSync.length > 0 && !syncEmAndamento) {
-    processarFilaSync();
+  sincronizarAoVoltarProApp();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    sincronizarAoVoltarProApp();
+  }
+});
+
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) {
+    sincronizarAoVoltarProApp();
   }
 });
 
 async function iniciarAppComFila() {
   document.getElementById('mesAtual').innerText = meses[mesAtualIndex];
   document.getElementById('anoAtual').innerText = anoAtual;
+
+  // 1. Exibe instantaneamente os dados do cache local (0ms)
+  const tinhaCache = carregarCacheContas();
+  if (tinhaCache) {
+    atualizarTela();
+  }
+
+  // 2. Carrega fila pendente sem bloquear a exibição ou leitura de dados
   carregarFilaLocal();
   if (filaSync.length > 0) {
     syncTotalLote = filaSync.length;
     syncConcluidosLote = 0;
-    await processarFilaSync();
+    processarFilaSync(); // Executa em paralelo, sem travar a tela
+    if (!tinhaCache) {
+      // Primeira abertura sem cache local: busca da planilha imediatamente para não ficar zerado
+      buscarDadosDaPlanilha({ forcarMesmoComFila: true, silencioso: true });
+    }
+  } else {
+    // 3. Sem fila pendente: sincroniza automaticamente em segundo plano para trazer os dados mais recentes
+    buscarDadosDaPlanilha({ silencioso: tinhaCache });
   }
-  await buscarDadosDaPlanilha();
 }
 
 function atualizarBannerSync(estado = 'sync', textoCustom = '') {
@@ -576,6 +882,21 @@ function atualizarBannerSync(estado = 'sync', textoCustom = '') {
   if (!banner) return;
 
   if (syncHideTimer) { clearTimeout(syncHideTimer); syncHideTimer = null; }
+
+  if (estado === 'hide') {
+    if (filaSync.length === 0 && !syncEmAndamento) {
+      banner.classList.add('escondido');
+    }
+    return;
+  }
+
+  if (estado === 'loading') {
+    banner.classList.remove('escondido');
+    txt.innerText = textoCustom || '☁️ Carregando seus dados...';
+    pct.innerText = '...';
+    barra.style.width = '45%';
+    return;
+  }
 
   if (estado === 'done') {
     banner.classList.remove('escondido');
@@ -624,6 +945,8 @@ async function fetchComRetry(url, options, retries = 5) {
 
 function enfileirarSync(payloads, rotulo = 'Salvando') {
   if (!Array.isArray(payloads) || payloads.length === 0) return;
+  dadosCarregados = true;
+  salvarCacheContas();
   if (!syncEmAndamento && filaSync.length === 0) {
     syncTotalLote = 0;
     syncConcluidosLote = 0;
@@ -670,6 +993,8 @@ async function processarFilaSync() {
   syncConcluidosLote = 0;
   salvarFilaLocal();
   atualizarBannerSync('done');
+  // Reconcilia silenciosamente com a planilha após terminar o envio
+  buscarDadosDaPlanilha({ silencioso: true });
 }
 
 // ================= DADOS: RENDAS, TETOS E RESUMOS =================
@@ -781,7 +1106,7 @@ function preencherSubItensResumo() {
   const tipo = document.getElementById('resumoTipoSel').value; const subSelect = document.getElementById('resumoSubItemSel'); const valorAtual = subSelect.value; 
   subSelect.innerHTML = '<option value="todos">Qualquer item (Todos)</option>';
   if (tipo === 'todos') return;
-  let descricoes = new Set(); let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra'];
+  let descricoes = new Set(); let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra', 'pago'];
   let dataAtualView = anoAtual * 12 + mesAtualIndex;
   
   contas.forEach(c => {
@@ -808,7 +1133,7 @@ function preencherSubItensResumo() {
 
 function gerarResumoDividas() {
   const tipoSel = document.getElementById('resumoTipoSel').value; const subSel = document.getElementById('resumoSubItemSel').value; const pessoaSel = document.getElementById('resumoPessoaSel').value; 
-  let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra'];
+  let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra', 'pago'];
   let dataAtualView = anoAtual * 12 + mesAtualIndex;
 
   let dividasFuturas = contas.filter(c => {
@@ -1164,46 +1489,23 @@ async function salvarContaFinal() {
 
 // ================= DETALHES, ALTERAR E EXCLUIR =================
 function verDetalhes(p) {
+  ultimoDetalheAberto = p;
   let t = '';
   if (p === 'poupanca') { t = 'Detalhes: POUPANÇA'; contasFiltradasNoModal = contas.filter(c => c.tipo === 'poupanca' && (Number(c.ano) < anoAtual || (Number(c.ano) === anoAtual && Number(c.mes) <= mesAtualIndex))); } 
   else if (p === 'cartoes') {
      t = 'Detalhes: CARTÕES';
-     let dataAtualView = anoAtual * 12 + mesAtualIndex;
-     contasFiltradasNoModal = contas.filter(c => {
-         if (c.tipo !== 'cartao') return false;
-         let isFixa = c.descricao.includes('(Fixo');
-         if (isFixa) {
-             let dataCriacao = Number(c.ano) * 12 + Number(c.mes);
-             let dataFim = 999999;
-             let matchFim = c.descricao.match(/\(Fixo até (\d{2})\/(\d{4})\)/);
-             if (matchFim) dataFim = parseInt(matchFim[2]) * 12 + (parseInt(matchFim[1]) - 1);
-             return (dataAtualView >= dataCriacao && dataAtualView <= dataFim);
-         } else {
-             return (Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual);
-         }
-     });
+     contasFiltradasNoModal = contas.filter(c => c.tipo === 'cartao' && isContaAtivaNoMes(c, mesAtualIndex, anoAtual));
   } 
-  else { t = p === 'vale' ? 'Detalhes: VALE' : 'Detalhes: PAGAMENTO'; 
-     let dataAtualView = anoAtual * 12 + mesAtualIndex;
-     contasFiltradasNoModal = contas.filter(c => {
-         if (c.periodo !== p) return false;
-         let isFixa = c.descricao.includes('(Fixo');
-         if (isFixa) {
-             let dataCriacao = Number(c.ano) * 12 + Number(c.mes);
-             let dataFim = 999999;
-             let matchFim = c.descricao.match(/\(Fixo até (\d{2})\/(\d{4})\)/);
-             if (matchFim) dataFim = parseInt(matchFim[2]) * 12 + (parseInt(matchFim[1]) - 1);
-             return (dataAtualView >= dataCriacao && dataAtualView <= dataFim);
-         } else {
-             return (Number(c.mes) === mesAtualIndex && Number(c.ano) === anoAtual);
-         }
-     });
+  else {
+     t = p === 'vale' ? 'Detalhes: VALE' : 'Detalhes: PAGAMENTO'; 
+     contasFiltradasNoModal = contas.filter(c => ehDespesa(c) && c.periodo === p && isContaAtivaNoMes(c, mesAtualIndex, anoAtual));
   }
   document.getElementById('detalhesTitulo').innerText = t; renderizarListaDetalhes(p); document.getElementById('modalDetalhes').classList.remove('escondido');
 }
 
 function renderizarListaDetalhes(p) {
   let h = '';
+  let setPagosMes = getSetPagosDoMes(mesAtualIndex, anoAtual);
   if (contasFiltradasNoModal.length === 0) { document.getElementById('detalhesConteudo').innerHTML = '<p class="text-center mt-5 text-gray-500">Vazio.</p>'; return; } 
   if (p === 'cartoes') {
     const bancosConfig = [
@@ -1221,11 +1523,14 @@ function renderizarListaDetalhes(p) {
         cd.forEach(c => { 
             let ix = contas.indexOf(c); 
             let descCompleta = c.descricao;
+            let estaPago = isContaPagaNoMes(c, setPagosMes);
             let badge = c.descricao.includes('(Fixo') ? '<span class="ml-2 bg-indigo-100 text-indigo-700 px-1 py-0.5 rounded text-[8px] uppercase font-bold dark:bg-indigo-900/50 dark:text-indigo-300">Fixa</span>' : '';
+            let pagoTag = estaPago ? '<span class="ml-1.5 text-emerald-600 dark:text-emerald-400 font-black text-[10px] uppercase">PAGO</span>' : '';
+            let bordaPago = estaPago ? 'border border-emerald-500 px-2.5' : '-mx-2';
             let vLeo = (Number(c.valorLeo) > 0) ? Number(c.valorLeo) : Number(c.valorOriginal) / 2;
             let vAline = (Number(c.valorAline) > 0) ? Number(c.valorAline) : Number(c.valorOriginal) / 2;
             let splitHTML = div.id === 'ambos' ? `<p class="text-[11px] font-bold text-gray-500 dark:text-gray-400 text-right mt-0.5">LÉO: ${vLeo.toFixed(2).replace('.', ',')} / ALINE: ${vAline.toFixed(2).replace('.', ',')}</p>` : '';
-            h += `<div onclick="abrirAcaoItem(${ix})" class="mb-2 p-2 -mx-2 rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60"><div class="flex justify-between items-center gap-2"><p class="text-sm dark:text-gray-200">${descCompleta} ${badge}</p><p class="text-sm font-bold dark:text-gray-200 whitespace-nowrap">R$ ${Number(c.valorOriginal).toFixed(2).replace('.', ',')}</p></div>${splitHTML}</div>`; 
+            h += `<div onclick="abrirAcaoItem(${ix})" class="mb-2 p-2 ${bordaPago} rounded-lg cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60"><div class="flex justify-between items-center gap-2"><p class="text-sm dark:text-gray-200">${descCompleta} ${badge} ${pagoTag}</p><p class="text-sm font-bold dark:text-gray-200 whitespace-nowrap">R$ ${Number(c.valorOriginal).toFixed(2).replace('.', ',')}</p></div>${splitHTML}</div>`; 
         });
       });
       let totalBanco = cb.reduce((acc, c) => acc + (Number(c.valorOriginal) || 0), 0);
@@ -1247,10 +1552,13 @@ function renderizarListaDetalhes(p) {
           somaDivisao += Number(c.valorOriginal) || 0;
           if(c.tipo==='poupanca') nd += ` (${meses[Number(c.mes)].substring(0,3)}/${c.ano})`; 
           let badge = c.descricao.includes('(Fixo') ? '<span class="ml-2 bg-indigo-100 text-indigo-700 px-1 py-0.5 rounded text-[8px] uppercase font-bold dark:bg-indigo-900/50 dark:text-indigo-300">Fixa</span>' : '';
+          let estaPago = isContaPagaNoMes(c, setPagosMes);
+          let bordaCardDetalhe = estaPago ? 'border-2 border-emerald-500' : 'border border-transparent';
+          let textoPagoDetalhe = estaPago ? ' <span class="text-emerald-600 dark:text-emerald-400 font-black ml-1.5">PAGO</span>' : '';
           let vLeo = (Number(c.valorLeo) > 0) ? Number(c.valorLeo) : Number(c.valorOriginal) / 2;
           let vAline = (Number(c.valorAline) > 0) ? Number(c.valorAline) : Number(c.valorOriginal) / 2;
           let divisaoDetalheHTML = div.id === 'ambos' ? `<p class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 whitespace-nowrap">LÉO: ${vLeo.toFixed(2).replace('.', ',')} / ALINE: ${vAline.toFixed(2).replace('.', ',')}</p>` : '';
-          h += `<div onclick="abrirAcaoItem(${ix})" class="p-4 bg-white dark:bg-gray-800 rounded-xl mb-3 shadow-sm cursor-pointer"><div class="flex justify-between items-start gap-2"><p class="font-bold dark:text-white">${nd} ${badge}</p><p class="font-bold dark:text-white whitespace-nowrap">R$ ${Number(c.valorOriginal).toFixed(2).replace('.', ',')}</p></div><div class="flex justify-between items-center mt-1 gap-2"><p class="text-xs uppercase text-gray-500">${c.tipo}</p>${divisaoDetalheHTML}</div></div>`; 
+          h += `<div onclick="abrirAcaoItem(${ix})" class="p-4 bg-white dark:bg-gray-800 rounded-xl mb-3 shadow-sm cursor-pointer ${bordaCardDetalhe}"><div class="flex justify-between items-start gap-2"><p class="font-bold dark:text-white">${nd} ${badge}</p><p class="font-bold dark:text-white whitespace-nowrap">R$ ${Number(c.valorOriginal).toFixed(2).replace('.', ',')}</p></div><div class="flex justify-between items-center mt-1 gap-2"><p class="text-xs uppercase text-gray-500">${c.tipo}${textoPagoDetalhe}</p>${divisaoDetalheHTML}</div></div>`; 
       });
       if (p === 'vale' || p === 'pagamento') {
           h += `<div class="flex justify-between items-center bg-gray-100 dark:bg-gray-800/90 px-4 py-2.5 rounded-xl mb-2 border border-gray-200 dark:border-gray-700"><span class="font-extrabold text-xs uppercase text-gray-700 dark:text-gray-300">${div.totalLabel}</span><span class="font-black text-sm text-gray-900 dark:text-white">R$ ${somaDivisao.toFixed(2).replace('.', ',')}</span></div>`;
@@ -1260,8 +1568,29 @@ function renderizarListaDetalhes(p) {
   document.getElementById('detalhesConteudo').innerHTML = h;
 }
 
-function fecharDetalhes() { document.getElementById('modalDetalhes').classList.add('escondido'); }
-function abrirAcaoItem(i) { itemSelecionado = i; document.getElementById('acaoItemTitulo').innerText = contas[i].descricao.replace(/\s\(Fixo.*\)/, ''); document.getElementById('modalAcaoItem').classList.remove('escondido'); }
+function fecharDetalhes() { document.getElementById('modalDetalhes').classList.add('escondido'); ultimoDetalheAberto = null; }
+function abrirAcaoItem(i) {
+  itemSelecionado = i;
+  const conta = contas[i];
+  document.getElementById('acaoItemTitulo').innerText = conta.descricao.replace(/\s\(Fixo.*\)/, '');
+  const btnPago = document.getElementById('btnTogglePagoUI');
+  if (btnPago) {
+    if (ehDespesa(conta)) {
+      btnPago.classList.remove('escondido');
+      const setPagos = getSetPagosDoMes(mesAtualIndex, anoAtual);
+      if (isContaPagaNoMes(conta, setPagos)) {
+        btnPago.innerText = '↩️ DESMARCAR PAGO';
+        btnPago.className = 'w-full bg-amber-500 hover:bg-amber-600 text-white font-bold p-3.5 rounded-xl shadow-md transition-all';
+      } else {
+        btnPago.innerText = '✅ MARCAR COMO PAGA';
+        btnPago.className = 'w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3.5 rounded-xl shadow-md transition-all';
+      }
+    } else {
+      btnPago.classList.add('escondido');
+    }
+  }
+  document.getElementById('modalAcaoItem').classList.remove('escondido');
+}
 function fecharAcaoItem() { document.getElementById('modalAcaoItem').classList.add('escondido'); }
 
 async function perguntarExcluirItem() {

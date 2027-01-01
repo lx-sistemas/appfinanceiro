@@ -159,11 +159,12 @@
                   <ul id="listaValeAline" class="text-xs sm:text-sm text-gray-600 dark:text-gray-400 ml-4 list-disc space-y-0.5 break-words"></ul>
                   <p class="text-red-500 font-bold text-xs sm:text-sm mt-2 bg-red-50 dark:bg-red-900/20 inline-block px-2 py-1 rounded-md">TOTAL = R$ <span id="valeAline">0,00</span></p>
                 </div>
-                <div class="w-[46%] min-w-[132px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
+                <div class="w-[46%] min-w-[136px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-[11px] whitespace-nowrap">R$ <span id="valeEntradaAline">0,00</span></span></div>
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-[11px] whitespace-nowrap">R$ <span id="valeGastoAline">0,00</span></span></div>
                   <hr class="border-gray-200 dark:border-gray-700 my-0.5">
                   <div class="flex justify-between items-center gap-1"><span id="valeLabelLivreAline" class="text-[9px] text-emerald-500 font-bold uppercase">Livre</span> <span id="valeLivreAlineContainer" class="text-emerald-500 font-black text-[11px] whitespace-nowrap">R$ <span id="valeLivreAline">0,00</span></span></div>
+                  <div class="pt-2 mt-1 border-t border-dashed border-gray-200 dark:border-gray-700 flex justify-between items-center gap-1"><span class="text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Já Pago</span> <span class="text-emerald-600 dark:text-emerald-400 font-black text-[11px] whitespace-nowrap">R$ <span id="valeJaPagoAline">0,00</span></span></div>
                 </div>
               </div>
             </div>
@@ -174,18 +175,22 @@
                   <ul id="listaValeLeo" class="text-xs sm:text-sm text-gray-600 dark:text-gray-400 ml-4 list-disc space-y-0.5 break-words"></ul>
                   <p class="text-blue-500 font-bold text-xs sm:text-sm mt-2 bg-blue-50 dark:bg-blue-900/20 inline-block px-2 py-1 rounded-md">TOTAL = R$ <span id="valeLeo">0,00</span></p>
                 </div>
-                <div class="w-[46%] min-w-[132px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
+                <div class="w-[46%] min-w-[136px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-[11px] whitespace-nowrap">R$ <span id="valeEntradaLeo">0,00</span></span></div>
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-[11px] whitespace-nowrap">R$ <span id="valeGastoLeo">0,00</span></span></div>
                   <hr class="border-gray-200 dark:border-gray-700 my-0.5">
                   <div class="flex justify-between items-center gap-1"><span id="valeLabelLivreLeo" class="text-[9px] text-emerald-500 font-bold uppercase">Livre</span> <span id="valeLivreLeoContainer" class="text-emerald-500 font-black text-[11px] whitespace-nowrap">R$ <span id="valeLivreLeo">0,00</span></span></div>
+                  <div class="pt-2 mt-1 border-t border-dashed border-gray-200 dark:border-gray-700 flex justify-between items-center gap-1"><span class="text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Já Pago</span> <span class="text-emerald-600 dark:text-emerald-400 font-black text-[11px] whitespace-nowrap">R$ <span id="valeJaPagoLeo">0,00</span></span></div>
                 </div>
               </div>
             </div>
           </div>
           <hr class="my-4 border-gray-100 dark:border-gray-800" />
           <p class="font-black text-gray-800 dark:text-white text-lg text-center bg-gray-50 dark:bg-gray-800 py-2 rounded-lg">TOTAL GERAL: R$ <span id="valeTotal">0,00</span></p>
-          <button onclick="verDetalhes('vale')" class="mt-4 w-full bg-blue-50 hover:bg-blue-100 dark:bg-gray-800 text-blue-700 dark:text-blue-400 font-bold py-2 rounded-xl transition-colors">+ Mostrar detalhes</button>
+          <div class="mt-4 flex gap-2.5">
+            <button onclick="verDetalhes('vale')" class="flex-1 bg-blue-50 hover:bg-blue-100 dark:bg-gray-800 text-blue-700 dark:text-blue-400 font-bold py-2.5 rounded-xl transition-colors text-sm">+ Mostrar detalhes</button>
+            <button id="btnPagoVale" onclick="marcarPeriodoComoPago('vale')" class="px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold py-2.5 rounded-xl transition-all text-sm shadow-sm whitespace-nowrap">✓ PAGO</button>
+          </div>
         </div>
 
         <div class="bg-white dark:bg-gray-900 border-l-4 border-red-500 p-5 rounded-2xl shadow-md">
@@ -198,11 +203,12 @@
                   <ul id="listaPagAline" class="text-xs sm:text-sm text-gray-600 dark:text-gray-400 ml-4 list-disc space-y-0.5 break-words"></ul>
                   <p class="text-red-500 font-bold text-xs sm:text-sm mt-2 bg-red-50 dark:bg-red-900/20 inline-block px-2 py-1 rounded-md">TOTAL = R$ <span id="pagAline">0,00</span></p>
                 </div>
-                <div class="w-[46%] min-w-[132px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
+                <div class="w-[46%] min-w-[136px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-[11px] whitespace-nowrap">R$ <span id="pagEntradaAline">0,00</span></span></div>
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-[11px] whitespace-nowrap">R$ <span id="pagGastoAline">0,00</span></span></div>
                   <hr class="border-gray-200 dark:border-gray-700 my-0.5">
                   <div class="flex justify-between items-center gap-1"><span id="pagLabelLivreAline" class="text-[9px] text-emerald-500 font-bold uppercase">Livre</span> <span id="pagLivreAlineContainer" class="text-emerald-500 font-black text-[11px] whitespace-nowrap">R$ <span id="pagLivreAline">0,00</span></span></div>
+                  <div class="pt-2 mt-1 border-t border-dashed border-gray-200 dark:border-gray-700 flex justify-between items-center gap-1"><span class="text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Já Pago</span> <span class="text-emerald-600 dark:text-emerald-400 font-black text-[11px] whitespace-nowrap">R$ <span id="pagJaPagoAline">0,00</span></span></div>
                 </div>
               </div>
             </div>
@@ -213,18 +219,22 @@
                   <ul id="listaPagLeo" class="text-xs sm:text-sm text-gray-600 dark:text-gray-400 ml-4 list-disc space-y-0.5 break-words"></ul>
                   <p class="text-blue-500 font-bold text-xs sm:text-sm mt-2 bg-blue-50 dark:bg-blue-900/20 inline-block px-2 py-1 rounded-md">TOTAL = R$ <span id="pagLeo">0,00</span></p>
                 </div>
-                <div class="w-[46%] min-w-[132px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
+                <div class="w-[46%] min-w-[136px] flex-shrink-0 bg-gray-50 dark:bg-gray-800/70 p-2.5 rounded-xl border border-gray-100 dark:border-gray-700/70 space-y-1">
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-gray-500 font-bold uppercase">Entrada</span> <span class="text-gray-800 dark:text-white font-black text-[11px] whitespace-nowrap">R$ <span id="pagEntradaLeo">0,00</span></span></div>
                   <div class="flex justify-between items-center gap-1"><span class="text-[9px] text-red-500 font-bold uppercase">Gasto</span> <span class="text-red-500 font-black text-[11px] whitespace-nowrap">R$ <span id="pagGastoLeo">0,00</span></span></div>
                   <hr class="border-gray-200 dark:border-gray-700 my-0.5">
                   <div class="flex justify-between items-center gap-1"><span id="pagLabelLivreLeo" class="text-[9px] text-emerald-500 font-bold uppercase">Livre</span> <span id="pagLivreLeoContainer" class="text-emerald-500 font-black text-[11px] whitespace-nowrap">R$ <span id="pagLivreLeo">0,00</span></span></div>
+                  <div class="pt-2 mt-1 border-t border-dashed border-gray-200 dark:border-gray-700 flex justify-between items-center gap-1"><span class="text-[9px] text-emerald-600 dark:text-emerald-400 font-bold uppercase">Já Pago</span> <span class="text-emerald-600 dark:text-emerald-400 font-black text-[11px] whitespace-nowrap">R$ <span id="pagJaPagoLeo">0,00</span></span></div>
                 </div>
               </div>
             </div>
           </div>
           <hr class="my-4 border-gray-100 dark:border-gray-800" />
           <p class="font-black text-gray-800 dark:text-white text-lg text-center bg-gray-50 dark:bg-gray-800 py-2 rounded-lg">TOTAL GERAL: R$ <span id="pagTotal">0,00</span></p>
-          <button onclick="verDetalhes('pagamento')" class="mt-4 w-full bg-red-50 hover:bg-red-100 dark:bg-gray-800 text-red-700 dark:text-red-400 font-bold py-2 rounded-xl transition-colors">+ Mostrar detalhes</button>
+          <div class="mt-4 flex gap-2.5">
+            <button onclick="verDetalhes('pagamento')" class="flex-1 bg-red-50 hover:bg-red-100 dark:bg-gray-800 text-red-700 dark:text-red-400 font-bold py-2.5 rounded-xl transition-colors text-sm">+ Mostrar detalhes</button>
+            <button id="btnPagoPag" onclick="marcarPeriodoComoPago('pagamento')" class="px-5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-extrabold py-2.5 rounded-xl transition-all text-sm shadow-sm whitespace-nowrap">✓ PAGO</button>
+          </div>
         </div>
 
         <div class="bg-white dark:bg-gray-900 border-l-4 border-emerald-500 p-5 rounded-2xl shadow-md">
@@ -413,7 +423,16 @@
     </div>
     
     <div id="modalAcaoItem" class="escondido absolute inset-0 bg-gray-900/80 backdrop-blur-sm flex justify-center items-center z-50 p-5">
-      <div class="bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center"><h3 id="acaoItemTitulo" class="font-black text-lg text-gray-800 dark:text-white mb-2">Gerenciar</h3><p class="text-sm text-gray-500 mb-6">O que deseja fazer?</p><div class="space-y-3"><button onclick="abrirAlterarItem()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3.5 rounded-xl shadow-md">✏️ ALTERAR</button><button id="btnExcluirItemUI" onclick="perguntarExcluirItem()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold p-3.5 rounded-xl shadow-md transition-all">🗑️ EXCLUIR</button><button onclick="fecharAcaoItem()" class="w-full bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold p-3 rounded-xl">Cancelar</button></div></div>
+      <div class="bg-white dark:bg-gray-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl text-center">
+        <h3 id="acaoItemTitulo" class="font-black text-lg text-gray-800 dark:text-white mb-2">Gerenciar</h3>
+        <p class="text-sm text-gray-500 mb-6">O que deseja fazer?</p>
+        <div class="space-y-3">
+          <button id="btnTogglePagoUI" onclick="alternarPagoItemSelecionado()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3.5 rounded-xl shadow-md transition-all">✅ MARCAR COMO PAGA</button>
+          <button onclick="abrirAlterarItem()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold p-3.5 rounded-xl shadow-md">✏️ ALTERAR</button>
+          <button id="btnExcluirItemUI" onclick="perguntarExcluirItem()" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold p-3.5 rounded-xl shadow-md transition-all">🗑️ EXCLUIR</button>
+          <button onclick="fecharAcaoItem()" class="w-full bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-bold p-3 rounded-xl">Cancelar</button>
+        </div>
+      </div>
     </div>
     
     <div id="modalAlterar" class="escondido absolute inset-0 bg-gray-900/70 backdrop-blur-sm flex justify-center items-end z-50">
