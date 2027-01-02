@@ -9,6 +9,13 @@ let tempConta = {}, itemSelecionado = null;
 let contasFiltradasNoModal = [];
 let ultimoDetalheAberto = null;
 const TIPOS_DESPESA = ['moradia', 'cartao', 'outros'];
+const LABELS_RENDA = {
+  'Renda_Vale_Aline': 'Vale Aline (Dia 15)',
+  'Renda_Vale_Leo': 'Vale Léo (Dia 15)',
+  'Renda_Pag_Aline': 'Pagamento Aline (Dia 30)',
+  'Renda_Pag_Leo': 'Pagamento Léo (Dia 30)',
+  'Renda_Pensao': 'Pensão Aline'
+};
 let chartAlineInst = null, chartLeoInst = null;
 
 let abaAtual = 0;
@@ -511,6 +518,8 @@ function atualizarTela() {
   let valePagoAline = 0, valePagoLeo = 0, valeQtdContas = 0, valeQtdPagas = 0;
   let pagAline = 0, pagLeo = 0, pagTotal = 0;
   let pagPagoAline = 0, pagPagoLeo = 0, pagQtdContas = 0, pagQtdPagas = 0;
+  let rendasFixasMap = {};
+  let rendasOverrideMesMap = {};
   let rendaValeAlineVal = 0, rendaValeLeoVal = 0, rendaPagAlineVal = 0, rendaPagLeoVal = 0;
   let rendaExtraAlineVal = 0, rendaExtraLeoVal = 0;
   let cartaoNubank = 0, cartaoItau = 0, cartaoMercado = 0, cartaoTotal = 0;
@@ -529,20 +538,28 @@ function atualizarTela() {
   contas.forEach((conta, index) => {
     if (conta.tipo === 'renda') {
        let val = Number(conta.valorOriginal) || 0;
-       if(conta.descricao === 'Renda_Vale_Aline') { document.getElementById('rendaValeAline').value = val; rendaAlineMes += val; rendaValeAlineVal = val; }
-       if(conta.descricao === 'Renda_Vale_Leo') { document.getElementById('rendaValeLeo').value = val; rendaLeoMes += val; rendaValeLeoVal = val; }
-       if(conta.descricao === 'Renda_Pag_Aline') { document.getElementById('rendaPagAline').value = val; rendaAlineMes += val; rendaPagAlineVal += val; }
-       if(conta.descricao === 'Renda_Pag_Leo') { document.getElementById('rendaPagLeo').value = val; rendaLeoMes += val; rendaPagLeoVal += val; }
-       if(conta.descricao === 'Renda_Pensao') { document.getElementById('rendaPensao').value = val; rendaAlineMes += val; rendaPagAlineVal += val; }
+       if(conta.descricao === 'Renda_Vale_Aline') { document.getElementById('rendaValeAline').value = val; rendasFixasMap['Renda_Vale_Aline'] = val; }
+       if(conta.descricao === 'Renda_Vale_Leo') { document.getElementById('rendaValeLeo').value = val; rendasFixasMap['Renda_Vale_Leo'] = val; }
+       if(conta.descricao === 'Renda_Pag_Aline') { document.getElementById('rendaPagAline').value = val; rendasFixasMap['Renda_Pag_Aline'] = val; }
+       if(conta.descricao === 'Renda_Pag_Leo') { document.getElementById('rendaPagLeo').value = val; rendasFixasMap['Renda_Pag_Leo'] = val; }
+       if(conta.descricao === 'Renda_Pensao') { document.getElementById('rendaPensao').value = val; rendasFixasMap['Renda_Pensao'] = val; }
        if(conta.descricao === 'Teto_Aline') { document.getElementById('tetoAline').value = val; tetoAlineMes = val; }
        if(conta.descricao === 'Teto_Leo') { document.getElementById('tetoLeo').value = val; tetoLeoMes = val; }
+    }
+    else if (conta.tipo === 'renda_mes') {
+       if (Number(conta.mes) === mesAtualIndex && Number(conta.ano) === anoAtual && LABELS_RENDA[conta.descricao]) {
+          let val = Number(conta.valorOriginal);
+          if (!isNaN(val)) {
+            rendasOverrideMesMap[conta.descricao] = val;
+          }
+       }
     }
     else if (conta.tipo === 'renda_extra') {
        if (Number(conta.mes) === mesAtualIndex && Number(conta.ano) === anoAtual) {
           let val = Number(conta.valorOriginal) || 0;
-          if (conta.divisao === 'aline') { rendaAlineMes += val; rendaExtraAlineVal += val; }
-          else if (conta.divisao === 'leo') { rendaLeoMes += val; rendaExtraLeoVal += val; }
-          else { rendaAlineMes += val/2; rendaLeoMes += val/2; rendaExtraAlineVal += val/2; rendaExtraLeoVal += val/2; }
+          if (conta.divisao === 'aline') { rendaExtraAlineVal += val; }
+          else if (conta.divisao === 'leo') { rendaExtraLeoVal += val; }
+          else { rendaExtraAlineVal += val/2; rendaExtraLeoVal += val/2; }
           rendasExtrasMesAtuais.push({ idx: index, conta: conta });
           extratoItens.push({ idx: index, conta: conta, isRenda: true });
        }
@@ -622,6 +639,42 @@ function atualizarTela() {
       }
     }
   });
+
+  const getRendaEfetiva = (chave) => Object.prototype.hasOwnProperty.call(rendasOverrideMesMap, chave)
+    ? rendasOverrideMesMap[chave]
+    : (rendasFixasMap[chave] || 0);
+
+  rendaValeAlineVal = getRendaEfetiva('Renda_Vale_Aline');
+  rendaValeLeoVal = getRendaEfetiva('Renda_Vale_Leo');
+  rendaPagAlineVal = getRendaEfetiva('Renda_Pag_Aline') + getRendaEfetiva('Renda_Pensao');
+  rendaPagLeoVal = getRendaEfetiva('Renda_Pag_Leo');
+
+  rendaAlineMes = rendaValeAlineVal + rendaPagAlineVal + rendaExtraAlineVal;
+  rendaLeoMes = rendaValeLeoVal + rendaPagLeoVal + rendaExtraLeoVal;
+
+  // Renderiza alterações de entrada ativas apenas para este mês
+  const chavesAlteradas = Object.keys(rendasOverrideMesMap);
+  const listaAltEl = document.getElementById('listaAlteracoesEntrada');
+  if (listaAltEl) {
+    if (chavesAlteradas.length === 0) {
+      listaAltEl.innerHTML = '';
+    } else {
+      const mesAbrev = `${meses[mesAtualIndex].substring(0, 3)}/${anoAtual}`;
+      listaAltEl.innerHTML = chavesAlteradas.map(chave => {
+        const valNovo = rendasOverrideMesMap[chave];
+        const valFixo = rendasFixasMap[chave] || 0;
+        const nomeLabel = LABELS_RENDA[chave] || chave;
+        return `
+          <div onclick="abrirModalAlterarEntrada('${chave}', ${mesAtualIndex}, ${anoAtual})" class="flex justify-between items-center bg-amber-50 dark:bg-amber-900/20 p-3 rounded-xl border border-amber-200 dark:border-amber-800/60 cursor-pointer transition-colors hover:bg-amber-100 dark:hover:bg-amber-900/35">
+            <div class="min-w-0 pr-2">
+              <p class="text-sm font-bold text-amber-800 dark:text-amber-300 truncate">${nomeLabel}</p>
+              <p class="text-[10px] text-amber-600 dark:text-amber-400 uppercase font-bold">${mesAbrev} • Fixo: R$ ${valFixo.toFixed(2).replace('.', ',')}</p>
+            </div>
+            <span class="text-sm font-black text-amber-700 dark:text-amber-300 whitespace-nowrap">R$ ${valNovo.toFixed(2).replace('.', ',')}</span>
+          </div>`;
+      }).join('');
+    }
+  }
 
   let rendasExtrasHTML = '';
   if(rendasExtrasMesAtuais.length === 0) {
@@ -1102,11 +1155,128 @@ async function salvarRendaExtra() {
     enfileirarSync(geradas, 'Salvando entrada');
 }
 
+function popularSeletoresMesAnoAlterarEntrada(mesPre, anoPre) {
+  const selMes = document.getElementById('altEntradaMes');
+  const selAno = document.getElementById('altEntradaAno');
+  if (selMes) {
+    selMes.innerHTML = meses.map((m, idx) => `<option value="${idx}">${m}</option>`).join('');
+    selMes.value = String(mesPre);
+  }
+  if (selAno) {
+    const anoBase = new Date().getFullYear();
+    const minAno = Math.min(anoBase - 1, anoPre - 1);
+    const maxAno = Math.max(anoBase + 5, anoPre + 2);
+    let anosHTML = '';
+    for (let a = minAno; a <= maxAno; a++) {
+      anosHTML += `<option value="${a}">${a}</option>`;
+    }
+    selAno.innerHTML = anosHTML;
+    selAno.value = String(anoPre);
+  }
+}
+
+function atualizarInfoAlterarEntrada() {
+  const mesSel = parseInt(document.getElementById('altEntradaMes').value, 10);
+  const anoSel = parseInt(document.getElementById('altEntradaAno').value, 10);
+  const tipoSel = document.getElementById('altEntradaTipo').value;
+  const infoEl = document.getElementById('altEntradaInfoFixo');
+  const inputVal = document.getElementById('altEntradaValor');
+  const btnRestaurar = document.getElementById('btnRestaurarEntradaFixa');
+
+  const itemFixo = contas.find(c => c.tipo === 'renda' && c.descricao === tipoSel);
+  const valFixo = itemFixo ? (Number(itemFixo.valorOriginal) || 0) : 0;
+
+  const overrides = contas.filter(c => c.tipo === 'renda_mes' && c.descricao === tipoSel && Number(c.mes) === mesSel && Number(c.ano) === anoSel);
+  const overrideAtual = overrides.length > 0 ? overrides[overrides.length - 1] : null;
+  const mesNome = `${meses[mesSel]}/${anoSel}`;
+
+  if (overrideAtual) {
+    const valOverride = Number(overrideAtual.valorOriginal) || 0;
+    infoEl.innerText = `Alterado em ${mesNome}: R$ ${valOverride.toFixed(2).replace('.', ',')} (Fixo padrão: R$ ${valFixo.toFixed(2).replace('.', ',')})`;
+    inputVal.value = valOverride;
+    if (btnRestaurar) btnRestaurar.classList.remove('escondido');
+  } else {
+    infoEl.innerText = `Valor fixo padrão atual: R$ ${valFixo.toFixed(2).replace('.', ',')}`;
+    inputVal.value = '';
+    inputVal.placeholder = `Fixo: R$ ${valFixo.toFixed(2).replace('.', ',')}`;
+    if (btnRestaurar) btnRestaurar.classList.add('escondido');
+  }
+}
+
+function abrirModalAlterarEntrada(tipoPre = null, mesPre = null, anoPre = null) {
+  const m = (mesPre !== null && mesPre !== undefined) ? mesPre : mesAtualIndex;
+  const a = (anoPre !== null && anoPre !== undefined) ? anoPre : anoAtual;
+  popularSeletoresMesAnoAlterarEntrada(m, a);
+  if (tipoPre && LABELS_RENDA[tipoPre]) {
+    document.getElementById('altEntradaTipo').value = tipoPre;
+  }
+  atualizarInfoAlterarEntrada();
+  document.getElementById('modalAlterarEntrada').classList.remove('escondido');
+}
+
+function fecharModalAlterarEntrada() {
+  document.getElementById('modalAlterarEntrada').classList.add('escondido');
+}
+
+async function salvarAlteracaoEntrada() {
+  const mesSel = parseInt(document.getElementById('altEntradaMes').value, 10);
+  const anoSel = parseInt(document.getElementById('altEntradaAno').value, 10);
+  const tipoSel = document.getElementById('altEntradaTipo').value;
+  const valRaw = document.getElementById('altEntradaValor').value.trim();
+  const valFloat = parseFloat(valRaw.replace(',', '.'));
+
+  if (valRaw === '' || isNaN(valFloat) || valFloat < 0) {
+    return alert("Digite um valor válido (pode ser 0 se não houver recebimento neste mês)!");
+  }
+
+  const antigos = contas.filter(c => c.tipo === 'renda_mes' && c.descricao === tipoSel && Number(c.mes) === mesSel && Number(c.ano) === anoSel);
+  contas = contas.filter(c => !(c.tipo === 'renda_mes' && c.descricao === tipoSel && Number(c.mes) === mesSel && Number(c.ano) === anoSel));
+
+  const novoOverride = {
+    tipo: 'renda_mes',
+    descricao: tipoSel,
+    divisao: 'nenhuma',
+    periodo: 'mensal',
+    mes: mesSel,
+    ano: anoSel,
+    valorOriginal: valFloat,
+    valorAline: 0,
+    valorLeo: 0
+  };
+  contas.push(novoOverride);
+
+  fecharModalAlterarEntrada();
+  atualizarTela();
+
+  let opsSync = antigos.map(old => ({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' }));
+  opsSync.push(novoOverride);
+  enfileirarSync(opsSync, 'Alterando entrada');
+}
+
+async function removerAlteracaoEntrada() {
+  const mesSel = parseInt(document.getElementById('altEntradaMes').value, 10);
+  const anoSel = parseInt(document.getElementById('altEntradaAno').value, 10);
+  const tipoSel = document.getElementById('altEntradaTipo').value;
+  const nomeLabel = LABELS_RENDA[tipoSel] || tipoSel;
+
+  if (!confirm(`Restaurar "${nomeLabel}" em ${meses[mesSel]}/${anoSel} para o valor fixo padrão?`)) return;
+
+  const antigos = contas.filter(c => c.tipo === 'renda_mes' && c.descricao === tipoSel && Number(c.mes) === mesSel && Number(c.ano) === anoSel);
+  contas = contas.filter(c => !(c.tipo === 'renda_mes' && c.descricao === tipoSel && Number(c.mes) === mesSel && Number(c.ano) === anoSel));
+
+  fecharModalAlterarEntrada();
+  atualizarTela();
+
+  if (antigos.length > 0) {
+    enfileirarSync(antigos.map(old => ({ acao: 'excluir', descricao: old.descricao, mes: old.mes, ano: old.ano, modo: 'apenas_este' })), 'Restaurando entrada');
+  }
+}
+
 function preencherSubItensResumo() {
   const tipo = document.getElementById('resumoTipoSel').value; const subSelect = document.getElementById('resumoSubItemSel'); const valorAtual = subSelect.value; 
   subSelect.innerHTML = '<option value="todos">Qualquer item (Todos)</option>';
   if (tipo === 'todos') return;
-  let descricoes = new Set(); let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra', 'pago'];
+  let descricoes = new Set(); let ignorar = ['renda', 'renda_mes', 'saldo', 'poupanca', 'renda_extra', 'pago'];
   let dataAtualView = anoAtual * 12 + mesAtualIndex;
   
   contas.forEach(c => {
@@ -1133,7 +1303,7 @@ function preencherSubItensResumo() {
 
 function gerarResumoDividas() {
   const tipoSel = document.getElementById('resumoTipoSel').value; const subSel = document.getElementById('resumoSubItemSel').value; const pessoaSel = document.getElementById('resumoPessoaSel').value; 
-  let ignorar = ['renda', 'saldo', 'poupanca', 'renda_extra', 'pago'];
+  let ignorar = ['renda', 'renda_mes', 'saldo', 'poupanca', 'renda_extra', 'pago'];
   let dataAtualView = anoAtual * 12 + mesAtualIndex;
 
   let dividasFuturas = contas.filter(c => {
